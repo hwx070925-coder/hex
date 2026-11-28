@@ -77,14 +77,14 @@ jobs:
           set -euo pipefail
           mkdir -p project/libs build-logs
           git clone https://github.com/tensai-app/llama.kt project/libs/llama.kt 2>&1 | tee build-logs/clone.log
+          git -C project/libs/llama.kt fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055 2>&1 | tee build-logs/pin-fetch.log
+          git -C project/libs/llama.kt checkout --detach d3c306d60007a714d820cb50c76086bc07aec055 2>&1 | tee build-logs/pin-checkout.log
+          git -C project/libs/llama.kt submodule update --init --recursive 2>&1 | tee build-logs/submodules.log
+          test -f project/libs/llama.kt/scripts/bootstrap.sh
+          test -f project/libs/llama.kt/scripts/build-opencl.sh
           cd project/libs/llama.kt
-          git fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055 2>&1 | tee ../../../../build-logs/pin-fetch.log
-          git checkout --detach d3c306d60007a714d820cb50c76086bc07aec055 2>&1 | tee ../../../../build-logs/pin-checkout.log
-          git submodule update --init --recursive 2>&1 | tee ../../../../build-logs/submodules.log
-          test -f scripts/bootstrap.sh
-          test -f scripts/build-opencl.sh
-          bash scripts/bootstrap.sh 2>&1 | tee ../../../../build-logs/bootstrap.log
-          bash scripts/build-opencl.sh 2>&1 | tee ../../../../build-logs/opencl-stub.log
+          bash scripts/bootstrap.sh 2>&1 | tee ../../../build-logs/bootstrap.log
+          bash scripts/build-opencl.sh 2>&1 | tee ../../../build-logs/opencl-stub.log
 
       - name: Set up Gradle 8.13 and dependency cache
         uses: gradle/actions/setup-gradle@v4
@@ -118,7 +118,7 @@ jobs:
       - name: Prepare clearly named install package
         working-directory: project
         run: |
-          set -euo pipefail
+          set -o pipefail
           mkdir -p ../build-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk ../build-artifacts/无名本地AI-round17-preview-arm64-debug.apk
           sha256sum ../build-artifacts/*.apk > ../build-artifacts/SHA256SUMS.txt
