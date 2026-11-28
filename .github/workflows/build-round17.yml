@@ -102,9 +102,22 @@ jobs:
 
       - name: Gradle build debug APK
         working-directory: project
+        shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace --max-workers=2 :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
+
+          cat > ../build-logs/force-jvm21.gradle <<'EOF'
+          allprojects {
+              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+                  sourceCompatibility = '21'
+                  targetCompatibility = '21'
+              }
+          }
+          EOF
+
+          gradle --no-daemon --stacktrace --max-workers=2 \
+            --init-script ../build-logs/force-jvm21.gradle \
+            :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
 
       - name: Verify APK and native libraries
         working-directory: project
