@@ -1,0 +1,177 @@
+
+name: Build Wuming local AI Round18 - Fix Native Bridge
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-round18.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p project extracted build-logs
+          ZIP="$(find . -maxdepth 3 -type f -name '*.zip' | head -n 1)"
+          unzip -q "$ZIP" -d extracted
+          PROJECT_DIR="$(find extracted -type f -name 'settings.gradle.kts' -print -quit | xargs -r dirname)"
+          cp -a "$PROJECT_DIR/." project/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake glslc ninja-build patch git python3
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.1"
+          echo "$ANDROID_HOME/cmake/3.31.1/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch llama.kt
+        run: |
+          set -euo pipefail
+          git clone https://github.com/tensai-app/llama.kt project/libs/llama.kt
+          git -C project/libs/llama.kt fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055
+          git -C project/libs/llama.kt checkout --detach d3c306d60007a714d820cb50c76086bc07aec055
+          git -C project/libs/llama.kt submodule update --init --recursive
+          cd project/libs/llama.kt
+          bash scripts/bootstrap.sh
+          bash scripts/build-opencl.sh
+
+      - name: Fix native bridge and connect library
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("project")
+
+          # 1. Connect the llama.kt Android library module.
+          settings = root / "settings.gradle.kts"
+          text = settings.read_text()
+
+          if 'include(":llama-kt")' not in text:
+              text += """
+          include(":llama-kt")
+          project(":llama-kt").projectDir = file("libs/llama.kt/llama-kt")
+          """
+              settings.write_text(text)
+
+          # 2. Ensure Android library plugin version can be resolved.
+          text = settings.read_text()
+          if "com.android.library" not in text:
+              if "pluginManagement {" in text:
+                  text = text.replace(
+                      "pluginManagement {",
+                      'pluginManagement { plugins { id("com.android.library") version "9.5.0" }',
+                      1
+                  )
+              else:
+                  text = 'pluginManagement { plugins { id("com.android.library") version "9.5.0" } }\n' + text
+              settings.write_text(text)
+
+          # 3. Add the module dependency to the Android app.
+          app = root / "app" / "build.gradle.kts"
+          text = app.read_text()
+
+          if 'project(":llama-kt")' not in text:
+              match = re.search(r"dependencies\s*\{", text)
+              if not match:
+                  raise SystemExit("Cannot find app dependencies block")
+              text = text[:match.end()] + '\n    implementation(project(":llama-kt"))' + text[match.end():]
+              app.write_text(text)
+
+          # 4. Correct Android memory API usage.
+          bridge = root / "app/src/main/java/com/wuming/localai/WumingNativeBridge.kt"
+          text = bridge.read_text()
+
+          text = text.replace(
+              "val memory = activity.getSystemService(ActivityManager::class.java).memoryInfo",
+              "val am = activity.getSystemService(ActivityManager::class.java)\n"
+              "                val memory = ActivityManager.MemoryInfo()\n"
+              "                am.getMemoryInfo(memory)"
+          )
+
+          bridge.write_text(text)
+
+          # 5. Kotlin/Java toolchain compatibility.
+          libbuild = root / "libs/llama.kt/llama-kt/build.gradle.kts"
+          text = libbuild.read_text()
+          text = text.replace("kotlin { jvmToolchain(21) }", "")
+          libbuild.write_text(text)
+
+          text = app.read_text()
+          block = """compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }"""
+
+          pattern = r"compileOptions\s*\{[^{}]*\}"
+          if re.search(pattern, text):
+              text = re.sub(pattern, block, text, count=1)
+          else:
+              text = text.replace("android {", "android {\n" + block, 1)
+
+          app.write_text(text)
+
+          print("Native bridge and dependency patches applied.")
+          PY
+
+      - name: Build APK
+        working-directory: project
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace --max-workers=2 :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
+
+      - name: Verify APK
+        working-directory: project
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+          unzip -l "$APK" | tee ../build-logs/apk-contents.txt
+          unzip -l "$APK" | grep 'libllamakt.so'
+          unzip -l "$APK" | grep 'assets/index.html'
+          sha256sum "$APK"
+
+      - name: Package APK
+        run: |
+          mkdir -p output
+          cp project/app/build/outputs/apk/debug/app-debug.apk output/无名-Round18-debug.apk
+          echo "Round18 native local AI build" > output/安装说明.txt
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 无名-Round18-APK
+          path: output/
+          retention-days: 30
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Round18-build-logs
+          path: build-logs/
+          if-no-files-found: warn
+          retention-days: 30
