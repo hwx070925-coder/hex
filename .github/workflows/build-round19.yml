@@ -1,0 +1,199 @@
+
+name: Build Wuming local AI Round19 - Safe Gradle Fix
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-round19.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract original source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p project extracted build-logs
+          ZIP="$(find . -maxdepth 3 -type f -name '*.zip' | head -n 1)"
+          test -n "$ZIP"
+          echo "Source ZIP: $ZIP"
+          unzip -q "$ZIP" -d extracted
+          PROJECT_DIR="$(find extracted -type f -name 'settings.gradle.kts' -print -quit | xargs -r dirname)"
+          test -n "$PROJECT_DIR"
+          cp -a "$PROJECT_DIR/." project/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake glslc ninja-build patch git python3
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.1"
+          echo "$ANDROID_HOME/cmake/3.31.1/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch llama.kt
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone https://github.com/tensai-app/llama.kt project/libs/llama.kt
+          git -C project/libs/llama.kt fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055
+          git -C project/libs/llama.kt checkout --detach d3c306d60007a714d820cb50c76086bc07aec055
+          git -C project/libs/llama.kt submodule update --init --recursive
+          cd project/libs/llama.kt
+          bash scripts/bootstrap.sh
+          bash scripts/build-opencl.sh
+
+      - name: Safe native bridge and dependency patch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("project")
+
+          # 1. Preserve all original Gradle settings.
+          settings = root / "settings.gradle.kts"
+          if not settings.exists():
+              raise SystemExit("settings.gradle.kts not found")
+
+          settings_text = settings.read_text()
+
+          # Only add the local module mapping.
+          # Do NOT modify pluginManagement or repository declarations.
+          module_line = 'include(":llama-kt")'
+          project_line = 'project(":llama-kt").projectDir = file("libs/llama.kt/llama-kt")'
+
+          if module_line not in settings_text:
+              settings_text += "\n" + module_line + "\n"
+
+          if project_line not in settings_text:
+              settings_text += project_line + "\n"
+
+          settings.write_text(settings_text)
+
+          # 2. Add the library dependency to the Android app.
+          app = root / "app" / "build.gradle.kts"
+          if not app.exists():
+              raise SystemExit("app/build.gradle.kts not found")
+
+          app_text = app.read_text()
+
+          if 'implementation(project(":llama-kt"))' not in app_text:
+              match = re.search(r"dependencies\s*\{", app_text)
+              if not match:
+                  raise SystemExit("Cannot find app dependencies block")
+
+              app_text = (
+                  app_text[:match.end()]
+                  + '\n    implementation(project(":llama-kt"))\n'
+                  + app_text[match.end():]
+              )
+
+          # Ensure Java 21 compatibility without changing other Gradle blocks.
+          java_block = """compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }"""
+
+          pattern = r"compileOptions\s*\{[^{}]*\}"
+          if re.search(pattern, app_text):
+              app_text = re.sub(pattern, java_block, app_text, count=1)
+          elif "android {" in app_text:
+              app_text = app_text.replace(
+                  "android {",
+                  "android {\n" + java_block,
+                  1
+              )
+
+          app.write_text(app_text)
+
+          # 3. Patch Android memory API if the old exact line exists.
+          bridge = root / "app/src/main/java/com/wuming/localai/WumingNativeBridge.kt"
+
+          if bridge.exists():
+              bridge_text = bridge.read_text()
+
+              old = "val memory = activity.getSystemService(ActivityManager::class.java).memoryInfo"
+              new = """val am = activity.getSystemService(ActivityManager::class.java)
+                  val memory = ActivityManager.MemoryInfo()
+                  am.getMemoryInfo(memory)"""
+
+              if old in bridge_text:
+                  bridge_text = bridge_text.replace(old, new)
+                  bridge.write_text(bridge_text)
+                  print("Memory API compatibility patch applied.")
+              else:
+                  print("Memory API line not found; left bridge unchanged.")
+          else:
+              print("Native bridge file not found; left bridge unchanged.")
+
+          print("Safe Gradle patch complete.")
+          print("Original pluginManagement and repository settings preserved.")
+          PY
+
+          echo "===== settings.gradle.kts ====="
+          cat project/settings.gradle.kts
+          echo "===== app dependencies ====="
+          grep -n -A12 "dependencies {" project/app/build.gradle.kts
+
+      - name: Build APK
+        working-directory: project
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace --max-workers=2 :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
+
+      - name: Verify APK
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+          unzip -l "$APK" | tee ../build-logs/apk-contents.txt
+          unzip -l "$APK" | grep 'assets/index.html'
+          sha256sum "$APK"
+
+      - name: Package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp project/app/build/outputs/apk/debug/app-debug.apk output/无名-Round19-debug.apk
+          echo "Round19 native local AI build" > output/安装说明.txt
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 无名-Round19-APK
+          path: output/
+          retention-days: 30
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Round19-build-logs
+          path: build-logs/
+          if-no-files-found: warn
+          retention-days: 30
