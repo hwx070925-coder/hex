@@ -1,0 +1,62 @@
+
+name: Diagnose Wuming Kotlin bridge
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/diagnose-bridge.yml'
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract project and inspect bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostic project extracted
+          ZIP="$(find . -maxdepth 3 -type f -name '*.zip' | head -n 1)"
+          unzip -q "$ZIP" -d extracted
+          PROJECT_DIR="$(find extracted -type f -name 'settings.gradle.kts' -print -quit | xargs -r dirname)"
+          cp -a "$PROJECT_DIR/." project/
+
+          BRIDGE="$(find project -type f -name 'WumingNativeBridge.kt' -print -quit)"
+
+          echo "=== BRIDGE FILE ===" > diagnostic/bridge-report.txt
+          cat "$BRIDGE" >> diagnostic/bridge-report.txt
+
+          echo "" >> diagnostic/bridge-report.txt
+          echo "=== CALLERS ===" >> diagnostic/bridge-report.txt
+          grep -R -nE 'WumingNativeBridge|NativeBridge' project/app/src/main/java >> diagnostic/bridge-report.txt || true
+
+      - name: Inspect llama.kt API
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git clone https://github.com/tensai-app/llama.kt project/libs/llama.kt
+
+          git -C project/libs/llama.kt fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055
+
+          git -C project/libs/llama.kt checkout --detach d3c306d60007a714d820cb50c76086bc07aec055
+
+          echo "=== LLAMA API ===" >> diagnostic/bridge-report.txt
+
+          grep -R -nE 'class LlamaEngine|data class ChatMessage|class ChatMessage|data class SamplingParams|class SamplingParams|LoadProgressCallback|fun chat|fun load' project/libs/llama.kt/llama-kt/src/main >> diagnostic/bridge-report.txt || true
+
+          echo "=== SOURCE FILE LIST ===" >> diagnostic/bridge-report.txt
+
+          find project/libs/llama.kt/llama-kt/src/main -type f -name '*.kt' >> diagnostic/bridge-report.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wuming-bridge-diagnostic
+          path: diagnostic/bridge-report.txt
+          retention-days: 7
