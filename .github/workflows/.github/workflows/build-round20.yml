@@ -1,5 +1,6 @@
 
 name: Build Wuming Android App Round20
+# App-only build workflow
 
 permissions:
   contents: read
