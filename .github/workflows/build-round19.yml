@@ -1,5 +1,4 @@
-
-name: Build Wuming local AI Round19 - Kotlin Plugin Fix
+name: Build Wuming local AI Round19 - Kotlin Version Fix
 
 permissions:
   contents: read
@@ -90,10 +89,6 @@ jobs:
 
           root = Path("project")
 
-          # ==========================================
-          # 1. Preserve original Gradle settings
-          # ==========================================
-
           settings = root / "settings.gradle.kts"
 
           if not settings.exists():
@@ -116,10 +111,8 @@ jobs:
 
           settings.write_text(settings_text)
 
-          # ==========================================
-          # 2. Fix missing Kotlin Android plugin
-          # ==========================================
-
+          # Fix Kotlin plugin:
+          # Reuse the version already loaded by the main project.
           lib_build = (
               root /
               "libs/llama.kt/llama-kt/build.gradle.kts"
@@ -144,8 +137,7 @@ jobs:
               old_block = match.group(0)
 
               new_block = old_block[:-1] + (
-                  '\n    id("org.jetbrains.kotlin.android") '
-                  'version "2.4.21"\n}'
+                  '\n    id("org.jetbrains.kotlin.android")\n}'
               )
 
               lib_text = lib_text.replace(
@@ -156,15 +148,12 @@ jobs:
 
               lib_build.write_text(lib_text)
 
-              print("Kotlin Android plugin added.")
+              print("Kotlin Android plugin added without version.")
 
           else:
               print("Kotlin Android plugin already exists.")
 
-          # ==========================================
-          # 3. Connect llama.kt to Android app
-          # ==========================================
-
+          # Connect llama.kt to Android app
           app = root / "app" / "build.gradle.kts"
 
           if not app.exists():
@@ -198,10 +187,6 @@ jobs:
 
           else:
               print("llama.kt dependency already exists.")
-
-          # ==========================================
-          # 4. Display patched configuration
-          # ==========================================
 
           print("\n===== ROOT SETTINGS =====")
           print(settings.read_text())
