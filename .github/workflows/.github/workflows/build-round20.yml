@@ -1,0 +1,162 @@
+
+name: Build Wuming Android App Round20
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-round20.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract source
+        run: |
+          set -euo pipefail
+          mkdir -p project extracted build-logs
+          ZIP="$(find . -maxdepth 3 -type f -name '*.zip' | head -n 1)"
+          test -n "$ZIP"
+          unzip -q "$ZIP" -d extracted
+          PROJECT_DIR="$(find extracted -type f -name 'settings.gradle.kts' -print -quit | xargs -r dirname)"
+          test -n "$PROJECT_DIR"
+          cp -a "$PROJECT_DIR/." project/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake glslc ninja-build patch git python3
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.31.1"
+          echo "$ANDROID_HOME/cmake/3.31.1/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch native dependency
+        run: |
+          set -euo pipefail
+          mkdir -p project/libs
+          git clone https://github.com/tensai-app/llama.kt project/libs/llama.kt
+          git -C project/libs/llama.kt fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055
+          git -C project/libs/llama.kt checkout --detach d3c306d60007a714d820cb50c76086bc07aec055
+          git -C project/libs/llama.kt submodule update --init --recursive
+          cd project/libs/llama.kt
+          bash scripts/bootstrap.sh
+          bash scripts/build-opencl.sh
+
+      - name: Align Java and Kotlin targets
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          app = Path("project/app/build.gradle.kts")
+          text = app.read_text()
+
+          java_block = """compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }"""
+
+          pattern = r"compileOptions\s*\{[^{}]*\}"
+
+          if re.search(pattern, text):
+              text = re.sub(pattern, java_block, text, count=1)
+          else:
+              text = re.sub(
+                  r"android\s*\{",
+                  lambda m: m.group(0) + "\n    " + java_block,
+                  text,
+                  count=1
+              )
+
+          kotlin_block = """kotlinOptions {
+              jvmTarget = "21"
+          }"""
+
+          kpattern = r"kotlinOptions\s*\{[^{}]*\}"
+
+          if re.search(kpattern, text):
+              text = re.sub(kpattern, kotlin_block, text, count=1)
+          else:
+              text = re.sub(
+                  r"android\s*\{",
+                  lambda m: m.group(0) + "\n    " + kotlin_block,
+                  text,
+                  count=1
+              )
+
+          app.write_text(text)
+
+          lib = Path(
+              "project/libs/llama.kt/llama-kt/build.gradle.kts"
+          )
+
+          if lib.exists():
+              lt = lib.read_text()
+              lt = lt.replace("kotlin { jvmToolchain(21) }", "")
+              lib.write_text(lt)
+
+          print("Java target and Kotlin target set to 21")
+          print(app.read_text())
+          PY
+
+      - name: Build APK
+        working-directory: project
+        run: |
+          set -o pipefail
+          gradle --no-daemon \
+            --stacktrace \
+            --max-workers=2 \
+            :app:assembleDebug \
+            2>&1 | tee ../build-logs/gradle.log
+
+      - name: Verify APK
+        working-directory: project
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+          unzip -l "$APK" | tee ../build-logs/apk-contents.txt
+          sha256sum "$APK"
+
+      - name: Package APK
+        run: |
+          mkdir -p output
+          cp project/app/build/outputs/apk/debug/app-debug.apk \
+            output/无名-Round20.apk
+          echo "无名 Android App 测试版" > output/安装说明.txt
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 无名-Round20-APK
+          path: output/
+          retention-days: 30
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Round20-build-logs
+          path: build-logs/
+          if-no-files-found: warn
+          retention-days: 30
