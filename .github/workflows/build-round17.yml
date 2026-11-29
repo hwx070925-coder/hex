@@ -100,24 +100,62 @@ jobs:
           echo "Compatibility patch applied"
           grep -n "jvmToolchain" "$FILE" || true
 
+      - name: Fix Android Java target to 21
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FILE="project/app/build.gradle.kts"
+
+          if [ ! -f "$FILE" ]; then
+            echo "App Gradle file not found:"
+            find project -maxdepth 4 -name 'build.gradle*' -print
+            exit 1
+          fi
+
+          python3 - "$FILE" <<'PY'
+          import re
+          import sys
+
+          path = sys.argv[1]
+
+          with open(path, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          compile_block = """compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_21
+                  targetCompatibility = JavaVersion.VERSION_21
+              }"""
+
+          pattern = r"compileOptions\s*\{[^{}]*\}"
+
+          if re.search(pattern, text):
+              text = re.sub(pattern, compile_block, text, count=1)
+          else:
+              android_pattern = r"(android\s*\{)"
+              if not re.search(android_pattern, text):
+                  raise SystemExit("Cannot find android { block")
+              text = re.sub(
+                  android_pattern,
+                  r"\1\n              " + compile_block,
+                  text,
+                  count=1
+              )
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(text)
+
+          print("Java compile target patched to 21")
+          PY
+
+          grep -n -A5 -B2 "compileOptions" "$FILE"
+
       - name: Gradle build debug APK
         working-directory: project
         shell: bash
         run: |
           set -euo pipefail
-
-          cat > ../build-logs/force-jvm21.gradle <<'EOF'
-          allprojects {
-              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
-                  sourceCompatibility = '21'
-                  targetCompatibility = '21'
-              }
-          }
-          EOF
-
-          gradle --no-daemon --stacktrace --max-workers=2 \
-            --init-script ../build-logs/force-jvm21.gradle \
-            :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
+          gradle --no-daemon --stacktrace --max-workers=2 :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
 
       - name: Verify APK and native libraries
         working-directory: project
