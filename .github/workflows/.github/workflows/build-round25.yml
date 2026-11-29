@@ -1,0 +1,461 @@
+name: Build Wuming Local AI Round25
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-round25.yml'
+      - '无名_本地AI原生接入_Round17_版本统一修复_源码.zip'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract original source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p project extracted build-logs
+
+          ZIP='./无名_本地AI原生接入_Round17_版本统一修复_源码.zip'
+          test -n "$ZIP"
+
+          echo "Source ZIP: $ZIP"
+          unzip -q "$ZIP" -d extracted
+
+          PROJECT_DIR="$(find extracted -type f -name 'settings.gradle.kts' -print -quit | xargs -r dirname)"
+          test -n "$PROJECT_DIR"
+
+          cp -a "$PROJECT_DIR/." project/
+
+      - name: Apply Round25 model persistence and loading fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/round25.patch.gz.b64 <<'PATCH_B64'
+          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
+          PATCH_B64
+          base64 -d /tmp/round25.patch.gz.b64 | gzip -d > /tmp/round25.patch
+          cd project
+          git apply --check /tmp/round25.patch
+          git apply /tmp/round25.patch
+          echo "Round25 source patch applied"
+          grep -n "listModels\|modelFolder\|displayName" app/src/main/java/com/wuming/localai/WumingNativeBridge.kt app/src/main/java/com/wuming/localai/MainActivity.kt
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sudo apt-get update
+          sudo apt-get install -y cmake glslc ninja-build patch git python3
+
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.31.1"
+
+          echo "$ANDROID_HOME/cmake/3.31.1/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch llama.kt
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p project/libs
+
+          git clone https://github.com/tensai-app/llama.kt project/libs/llama.kt
+
+          git -C project/libs/llama.kt fetch \
+            --depth 1 origin \
+            d3c306d60007a714d820cb50c76086bc07aec055
+
+          git -C project/libs/llama.kt checkout --detach \
+            d3c306d60007a714d820cb50c76086bc07aec055
+
+          git -C project/libs/llama.kt submodule update --init --recursive
+
+          cd project/libs/llama.kt
+
+          bash scripts/bootstrap.sh
+          bash scripts/build-opencl.sh
+
+      - name: Apply Android module and JVM target fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("project")
+
+          def locate_block(text, name, start=0):
+              match = re.search(r"\b" + re.escape(name) + r"\s*\{", text[start:])
+              if not match:
+                  return None
+              block_start = start + match.start()
+              brace_start = start + match.end() - 1
+              depth = 0
+              quote = None
+              escaped = False
+              for i in range(brace_start, len(text)):
+                  ch = text[i]
+                  if quote:
+                      if escaped:
+                          escaped = False
+                      elif ch == "\\":
+                          escaped = True
+                      elif ch == quote:
+                          quote = None
+                      continue
+                  if ch in ('"', "'"):
+                      quote = ch
+                  elif ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return block_start, i + 1
+              raise SystemExit(f"Unclosed {name} block")
+
+          def set_android_setting(build_file, setting_name, setting_body):
+              text = build_file.read_text()
+              android = locate_block(text, "android")
+              if not android:
+                  raise SystemExit(f"Missing android block in {build_file}")
+              a_start, a_end = android
+
+              existing = locate_block(text, setting_name, a_start)
+              if existing and existing[0] < a_end:
+                  b_start, b_end = existing
+                  replacement = setting_name + " {\n" + setting_body + "\n}"
+                  text = text[:b_start] + replacement + text[b_end:]
+              else:
+                  insertion = (
+                      "\n\n    " + setting_name + " {\n"
+                      + setting_body + "\n    }\n"
+                  )
+                  text = text[:a_end - 1] + insertion + text[a_end - 1:]
+
+              build_file.write_text(text)
+
+          # Include llama.kt as a module.
+          settings = root / "settings.gradle.kts"
+          settings_text = settings.read_text()
+          module_line = 'include(":llama-kt")'
+          project_line = (
+              'project(":llama-kt").projectDir = '
+              'file("libs/llama.kt/llama-kt")'
+          )
+          if module_line not in settings_text:
+              settings_text += "\n" + module_line + "\n"
+          if project_line not in settings_text:
+              settings_text += project_line + "\n"
+          settings.write_text(settings_text)
+
+          # Ensure llama.kt library uses Android Kotlin plugin.
+          lib_build = root / "libs/llama.kt/llama-kt/build.gradle.kts"
+          if not lib_build.exists():
+              raise SystemExit("llama.kt library Gradle file missing")
+          lib_text = lib_build.read_text()
+          if 'id("org.jetbrains.kotlin.android")' not in lib_text:
+              plugins = locate_block(lib_text, "plugins")
+              if not plugins:
+                  raise SystemExit("Cannot find llama.kt plugins block")
+              p_start, p_end = plugins
+              lib_text = (
+                  lib_text[:p_end - 1]
+                  + '\n    id("org.jetbrains.kotlin.android")\n'
+                  + lib_text[p_end - 1:]
+              )
+              lib_build.write_text(lib_text)
+
+          # Add llama.kt dependency to the app.
+          app_build = root / "app/build.gradle.kts"
+          if not app_build.exists():
+              raise SystemExit("App Gradle file missing")
+          app_text = app_build.read_text()
+          dependency = 'implementation(project(":llama-kt"))'
+          if dependency not in app_text:
+              deps = locate_block(app_text, "dependencies")
+              if not deps:
+                  raise SystemExit("Cannot find app dependencies block")
+              d_start, d_end = deps
+              app_text = (
+                  app_text[:d_end - 1]
+                  + "\n    " + dependency + "\n"
+                  + app_text[d_end - 1:]
+              )
+              app_build.write_text(app_text)
+
+          # Replace existing target blocks rather than merely checking whether
+          # they exist. This corrects the previous 1.8-vs-21 mismatch.
+          for build_file in (app_build, lib_build):
+              set_android_setting(
+                  build_file,
+                  "compileOptions",
+                  """        sourceCompatibility = JavaVersion.VERSION_21
+                  targetCompatibility = JavaVersion.VERSION_21""".replace(
+                      "                  ", "        "
+                  )
+              )
+              set_android_setting(
+                  build_file,
+                  "kotlinOptions",
+                  '        jvmTarget = "21"'
+              )
+              print(f"Set Java/Kotlin JVM target 21 in {build_file}")
+
+          print("===== APP GRADLE FILE =====")
+          print(app_build.read_text())
+          print("===== LLAMA LIB GRADLE FILE =====")
+          print(lib_build.read_text())
+          print("===== SETTINGS FILE =====")
+          print(settings.read_text())
+          PY
+
+      - name: Verify JVM target configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "---- App Gradle ----"
+          grep -n -A6 -B2 "compileOptions" project/app/build.gradle.kts
+          grep -n -A4 -B2 "kotlinOptions" project/app/build.gradle.kts
+          echo "---- llama.kt Gradle ----"
+          grep -n -A6 -B2 "compileOptions" project/libs/llama.kt/llama-kt/build.gradle.kts
+          grep -n -A4 -B2 "kotlinOptions" project/libs/llama.kt/llama-kt/build.gradle.kts
+
+      - name: Robustly fix native bridge memory API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          bridge = Path("project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt")
+          if not bridge.exists():
+              raise SystemExit(f"桥接文件不存在：{bridge}")
+
+          text = bridge.read_text()
+          lines = text.splitlines()
+
+          # Ensure the Android ActivityManager import exists.
+          if "import android.app.ActivityManager" not in text:
+              package_match = re.search(r"(?m)^package\s+[^\n]+$", text)
+              if not package_match:
+                  raise SystemExit("无法识别 Kotlin package 行，停止修改")
+              insert_at = package_match.end()
+              text = text[:insert_at] + "\n\nimport android.app.ActivityManager" + text[insert_at:]
+              lines = text.splitlines()
+
+          # Find the available-memory calculation regardless of indentation
+          # or the exact formatting of the preceding memoryInfo expression.
+          available_idx = None
+          for i, line in enumerate(lines):
+              if re.search(r"\bval\s+availableMb\s*=.*availMem", line):
+                  available_idx = i
+                  break
+
+          if available_idx is None:
+              print("未找到 availableMb 计算行。桥接文件相关内容：")
+              for i, line in enumerate(lines):
+                  if "memory" in line.lower() or "avail" in line.lower():
+                      print(f"{i+1}: {line}")
+              raise SystemExit("无法定位内存计算代码，停止构建")
+
+          indent = re.match(r"\s*", lines[available_idx]).group(0)
+
+          # If the correct API is already present, normalize nothing and continue.
+          context_start = max(0, available_idx - 5)
+          context = "\n".join(lines[context_start:available_idx + 1])
+          if ("ActivityManager.MemoryInfo()" in context
+              and "getMemoryInfo(memory)" in context
+              and "memoryManager" in context):
+              print("内存接口已经修复，保持原样")
+          else:
+              # Search backwards within a small, bounded region for the old
+              # memoryInfo statement and replace that whole statement block.
+              old_start = None
+              for j in range(available_idx - 1, max(-1, available_idx - 8), -1):
+                  if "memoryInfo" in lines[j] or "MemoryInfo" in lines[j]:
+                      old_start = j
+                      break
+
+              if old_start is None:
+                  print("availableMb 前面的代码：")
+                  for j in range(context_start, available_idx + 1):
+                      print(f"{j+1}: {lines[j]}")
+                  raise SystemExit("未找到旧/新内存接口标记，停止构建")
+
+              fixed = [
+                  indent + "val memoryManager = activity.getSystemService(ActivityManager::class.java)",
+                  indent + '    ?: throw IllegalStateException("无法获取系统内存信息")',
+                  indent + "val memory = ActivityManager.MemoryInfo()",
+                  indent + "memoryManager.getMemoryInfo(memory)",
+                  indent + "val availableMb = memory.availMem / (1024L * 1024L)",
+              ]
+              lines[old_start:available_idx + 1] = fixed
+              text = "\n".join(lines) + "\n"
+              bridge.write_text(text)
+              print(f"已替换桥接内存代码行 {old_start+1} 至 {available_idx+1}")
+
+          # Verify the expected API is present after the edit.
+          final_text = bridge.read_text()
+          required = [
+              "ActivityManager.MemoryInfo()",
+              "memoryManager.getMemoryInfo(memory)",
+              "val availableMb = memory.availMem",
+          ]
+          missing = [item for item in required if item not in final_text]
+          if missing:
+              raise SystemExit("修复后校验失败，缺少：" + ", ".join(missing))
+
+          print("内存接口修复及验证通过")
+          PY
+          echo "--- 修复后的内存代码 ---"
+          grep -n -A5 -B2 "memoryManager" project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+      - name: Build APK
+        working-directory: project
+        shell: bash
+        run: |
+          set -o pipefail
+
+          gradle --no-daemon \
+            --stacktrace \
+            --max-workers=2 \
+            :app:assembleDebug \
+            2>&1 | tee ../build-logs/gradle.log
+
+      - name: Verify APK
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" \
+            -c -v 4 "$APK"
+
+          unzip -l "$APK" | tee ../build-logs/apk-contents.txt
+          sha256sum "$APK"
+
+      - name: Package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp project/app/build/outputs/apk/debug/app-debug.apk \
+            output/无名-Round25-debug.apk
+          printf 'Round25 APK build\n' > output/安装说明.txt
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 无名-Round25-APK
+          path: output/
+          retention-days: 30
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Round25-build-logs
+          path: build-logs/
+          if-no-files-found: warn
+          retention-days: 30
