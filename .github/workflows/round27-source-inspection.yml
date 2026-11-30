@@ -1,0 +1,124 @@
+
+name: Wuming Round27 Source Inspection
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/round27-source-inspection.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect original source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="无名_本地AI原生接入_Round17_版本统一修复_源码.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Original source ZIP missing"
+            exit 1
+          fi
+
+          mkdir -p extracted
+
+          unzip -q "$ZIP" -d extracted
+
+          HTML="$(find extracted -type f -name index.html | head -n 1)"
+
+          if [ -z "$HTML" ]; then
+            echo "ERROR: index.html not found"
+            exit 1
+          fi
+
+          echo "======================================"
+          echo "SOURCE FILE"
+          echo "$HTML"
+          echo "======================================"
+
+          python3 - "$HTML" <<'PY'
+          import sys
+          import re
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          source = path.read_text(errors="replace")
+
+          print("SOURCE SIZE:", len(source))
+          print("SOURCE LINES:", len(source.splitlines()))
+
+          keywords = [
+              "systemPrompt",
+              "system prompt",
+              "messages",
+              "fetch(",
+              "AbortController",
+              "abort",
+              "cancel",
+              "regenerate",
+              "memory",
+              "记忆",
+              "textarea",
+              "sendMessage",
+              "generate",
+              "opening",
+              "开场",
+              "player",
+              "history",
+              "localStorage",
+              "角色设定",
+              "世界设定",
+              "时间",
+              "选项",
+          ]
+
+          for keyword in keywords:
+              matches = list(
+                  re.finditer(re.escape(keyword), source, re.I)
+              )
+
+              if not matches:
+                  continue
+
+              print()
+              print("=" * 70)
+              print("KEYWORD:", keyword)
+              print("MATCHES:", len(matches))
+              print("=" * 70)
+
+              for match in matches[:2]:
+                  start = max(0, match.start() - 350)
+                  end = min(len(source), match.end() + 700)
+
+                  print()
+                  print("--- SOURCE OFFSET:", match.start(), "---")
+                  print(source[start:end])
+
+          print()
+          print("=" * 70)
+          print("SCRIPT TAGS")
+          print("=" * 70)
+
+          for match in re.finditer(
+              r"<script[^>]*>",
+              source,
+              re.I
+          ):
+              print(match.group(0))
+
+          print()
+          print("=" * 70)
+          print("INSPECTION COMPLETE")
+          print("=" * 70)
+          PY
