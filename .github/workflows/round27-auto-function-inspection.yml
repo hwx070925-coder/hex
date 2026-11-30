@@ -1,0 +1,81 @@
+name: Round27 Automatic Function Inspection
+
+permissions:
+  contents: read
+
+on:
+  push:
+    paths:
+      - '.github/workflows/round27-auto-function-inspection.yml'
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract source
+        run: |
+          set -e
+          mkdir -p extracted
+          unzip -q "无名_本地AI原生接入_Round17_版本统一修复_源码.zip" -d extracted
+          find extracted -name index.html -print -quit > html_path.txt
+          test -s html_path.txt
+
+      - name: Inspect complete AI functions
+        run: |
+          python3 <<'PY'
+          import re
+          from pathlib import Path
+
+          html = Path("html_path.txt").read_text().strip()
+          source = Path(html).read_text(errors="replace")
+
+          names = [
+              "onSendButtonClick",
+              "sendMessage",
+              "replyAsCharacter",
+              "callAI",
+              "nativeAIRequest",
+              "callNativeLocalAI",
+              "nativeAICommand",
+              "regenerateAIMsg",
+              "saveAndSendEditMsg",
+          ]
+
+          for name in names:
+              pattern = re.compile(
+                  r"(?:async\s+)?function\s+" +
+                  re.escape(name) +
+                  r"\s*\("
+              )
+
+              matches = list(pattern.finditer(source))
+
+              print("\n" + "=" * 90)
+              print("FUNCTION:", name)
+              print("FOUND:", len(matches))
+              print("=" * 90)
+
+              for m in matches:
+                  start = m.start()
+                  next_func = re.search(
+                      r"\n(?:async\s+)?function\s+[\w$]+\s*\(",
+                      source[m.end():]
+                  )
+
+                  end = (
+                      m.end() + next_func.start()
+                      if next_func
+                      else min(len(source), start + 12000)
+                  )
+
+                  print(source[start:end])
+                  print("\n--- END FUNCTION ---")
+
+          print("\nINSPECTION COMPLETE")
+          PY
