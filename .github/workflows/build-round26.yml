@@ -426,14 +426,14 @@ jobs:
           PY
           echo "--- 修复后的内存代码 ---"
           grep -n -A5 -B2 "memoryManager" project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
-                - name: Round27 Fix Cancelled AI Replies
-                 shell: bash
-                 run: |
+      - name: Round27 Fix Cancelled AI Replies
+        shell: bash
+        run: |
           set -euo pipefail
 
           FILE="project/app/src/main/assets/index.html"
 
-          echo "检查新版取消生成逻辑"      
+          echo "检查新版取消生成逻辑"
 
           if grep -q "generationSerial" "$FILE" \
             && grep -q "beginGeneration" "$FILE" \
