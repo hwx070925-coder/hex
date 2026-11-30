@@ -1,0 +1,120 @@
+name: Round27 Integrate Cancel Fix
+
+on:
+  push:
+    paths:
+      - '.github/workflows/round27-integrate-cancel-fix.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 获取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 将取消生成修复合并进Round26构建流程
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+
+          p = Path(".github/workflows/build-round26.yml")
+          src = p.read_text(encoding="utf-8")
+
+          marker = "      - name: Build APK\n"
+          if src.count(marker) != 1:
+              raise SystemExit("无法准确定位构建步骤，停止修改。")
+
+          step = r'''
+      - name: Round27 修复取消生成及记忆保存
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PATCH'
+          from pathlib import Path
+
+          p = Path("project/app/src/main/assets/index.html")
+          src = p.read_text(encoding="utf-8")
+
+          patches = [
+              (
+                  "const msg={type:'ai',content:'',speakerIndex:charIdx,speakerUid:(charList[charIdx]&&charList[charIdx].uid)||undefined};",
+                  "const msg={type:'ai',content:'',speakerIndex:charIdx,speakerUid:(charList[charIdx]&&charList[charIdx].uid)||undefined};\\n  let replyCompleted=false;"
+              ),
+              (
+                  "msg.content=stripNamePrefix((full||'').trim(), charList[charIdx]&&charList[charIdx].name)||'（模型没有返回内容）';",
+                  "msg.content=stripNamePrefix((full||'').trim(), charList[charIdx]&&charList[charIdx].name)||'（模型没有返回内容）';\\n    replyCompleted=true;"
+              ),
+              (
+                  "if(!msg.content||!msg.content.trim()) msg.content='（回复失败：'+explainAIError(err)+'）';\\n    throw err;",
+                  "if(err&&err.name==='AbortError'){\\n      const idx=sess.msgs.indexOf(msg);\\n      if(idx>=0) sess.msgs.splice(idx,1);\\n      msg.content='';\\n    }else{\\n      if(!msg.content||!msg.content.trim()) msg.content='（回复失败：'+explainAIError(err)+'）';\\n    }\\n    throw err;"
+              ),
+              (
+                  "autoSaveTurnMemory(sess);",
+                  "if(replyCompleted) autoSaveTurnMemory(sess);"
+              )
+          ]
+
+          for old, new in patches:
+              count = src.count(old)
+              if count != 1:
+                  raise SystemExit(f"修改停止：目标代码匹配数量为 {count}，拒绝误改。")
+              src = src.replace(old, new, 1)
+
+          p.write_text(src, encoding="utf-8")
+          print("取消生成修复已应用。")
+          PATCH
+
+      - name: 验证取消生成修复
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PATCH'
+          from pathlib import Path
+
+          p = Path("project/app/src/main/assets/index.html")
+          src = p.read_text(encoding="utf-8")
+
+          required = [
+              "let replyCompleted=false;",
+              "replyCompleted=true;",
+              "if(idx>=0) sess.msgs.splice(idx,1);",
+              "msg.content='';",
+              "if(replyCompleted) autoSaveTurnMemory(sess);"
+          ]
+
+          for item in required:
+              if item not in src:
+                  raise SystemExit("修复验证失败：" + item)
+              print("通过：" + item)
+
+          print("取消生成修复验证全部通过")
+          PATCH
+  '''
+
+          if "Round27 修复取消生成及记忆保存" in src:
+              print("Round27 修复已经集成，不重复插入。")
+              raise SystemExit(0)
+
+          src = src.replace(marker, step + "\n" + marker, 1)
+          p.write_text(src, encoding="utf-8")
+          print("Round27 修复已插入 Round26 构建流程。")
+          PY
+
+      - name: 提交集成修改
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/build-round26.yml
+
+          if git diff --cached --quiet; then
+            echo "没有需要提交的更改。"
+            exit 0
+          fi
+
+          git commit -m "Integrate Round27 cancellation fix into build"
+          git push
