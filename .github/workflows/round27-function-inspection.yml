@@ -1,0 +1,67 @@
+
+name: Wuming Round27 Function Inspection
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract AI control functions
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="无名_本地AI原生接入_Round17_版本统一修复_源码.zip"
+          mkdir -p extracted
+          unzip -q "$ZIP" -d extracted
+
+          HTML="$(find extracted -type f -name index.html | head -n 1)"
+          test -n "$HTML"
+
+          python3 - "$HTML" <<'PY'
+          import sys
+          import re
+          from pathlib import Path
+
+          source = Path(sys.argv[1]).read_text(errors="replace")
+
+          keywords = [
+              "replyAsCharacter",
+              "regenerateAIMsg",
+              "abortCtrl",
+              "isSending",
+              "AbortController",
+              "AbortError",
+              "sendMessage",
+              "send",
+              "signal:ctrl.signal",
+              "fetch(",
+          ]
+
+          for keyword in keywords:
+              matches = list(re.finditer(re.escape(keyword), source, re.I))
+
+              print("\n" + "=" * 80)
+              print("KEYWORD:", keyword)
+              print("MATCH COUNT:", len(matches))
+              print("=" * 80)
+
+              for m in matches[:5]:
+                  start = max(0, m.start() - 700)
+                  end = min(len(source), m.end() + 1800)
+
+                  print("\n--- OFFSET:", m.start(), "---")
+                  print(source[start:end])
+
+          print("\nINSPECTION FINISHED")
+          PY
