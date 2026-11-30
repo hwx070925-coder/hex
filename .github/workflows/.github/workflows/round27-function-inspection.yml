@@ -1,0 +1,196 @@
+name: Wuming Round27 Function Inspection
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/round27-function-inspection.yml'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract original source
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="无名_本地AI原生接入_Round17_版本统一修复_源码.zip"
+          mkdir -p extracted
+          unzip -q "$ZIP" -d extracted
+
+          HTML="$(find extracted -type f -name index.html | head -n 1)"
+          test -n "$HTML"
+
+          python3 - "$HTML" <<'PY'
+          import sys
+          import re
+          from pathlib import Path
+
+          source = Path(sys.argv[1]).read_text(errors="replace")
+          lines = source.splitlines()
+
+          targets = [
+              "replyAsCharacter",
+              "sendMessage",
+              "regenerateAIMsg",
+              "buildSystemPrompt",
+              "buildHistoryMessages",
+              "cancelAI",
+              "stopAI",
+              "abortAI",
+          ]
+
+          def extract_function(name):
+              patterns = [
+                  r"(?:async\s+)?function\s+" + re.escape(name) + r"\s*\(",
+                  r"(?:const|let|var)\s+" + re.escape(name) + r"\s*=\s*(?:async\s*)?\(",
+                  r"(?:const|let|var)\s+" + re.escape(name) + r"\s*=\s*(?:async\s*)?function",
+              ]
+
+              match = None
+              for pattern in patterns:
+                  match = re.search(pattern, source)
+                  if match:
+                      break
+
+              if not match:
+                  return None
+
+              start = match.start()
+              brace = source.find("{", match.end())
+              if brace < 0:
+                  return None
+
+              depth = 0
+              quote = None
+              escape = False
+              line_comment = False
+              block_comment = False
+
+              i = brace
+
+              while i < len(source):
+                  ch = source[i]
+                  nxt = source[i + 1] if i + 1 < len(source) else ""
+
+                  if line_comment:
+                      if ch == "\n":
+                          line_comment = False
+                      i += 1
+                      continue
+
+                  if block_comment:
+                      if ch == "*" and nxt == "/":
+                          block_comment = False
+                          i += 2
+                          continue
+                      i += 1
+                      continue
+
+                  if quote:
+                      if escape:
+                          escape = False
+                      elif ch == "\\":
+                          escape = True
+                      elif ch == quote:
+                          quote = None
+                      i += 1
+                      continue
+
+                  if ch == "/" and nxt == "/":
+                      line_comment = True
+                      i += 2
+                      continue
+
+                  if ch == "/" and nxt == "*":
+                      block_comment = True
+                      i += 2
+                      continue
+
+                  if ch in ("'", '"', "`"):
+                      quote = ch
+                      i += 1
+                      continue
+
+                  if ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0:
+                          return start, i + 1
+
+                  i += 1
+
+              return None
+
+          print("=" * 80)
+          print("FUNCTION SOURCE EXTRACTION")
+          print("=" * 80)
+
+          for name in targets:
+              result = extract_function(name)
+
+              if not result:
+                  print("\nFUNCTION NOT FOUND:", name)
+                  continue
+
+              start, end = result
+              start_line = source.count("\n", 0, start) + 1
+              end_line = source.count("\n", 0, end) + 1
+
+              print(f"\n\n{'=' * 80}")
+              print(f"FUNCTION: {name}")
+              print(f"LINES: {start_line}-{end_line}")
+              print("=" * 80)
+              print(source[start:end])
+
+          print("\n\n" + "=" * 80)
+          print("ABORT / LOCK / REQUEST REFERENCES")
+          print("=" * 80)
+
+          keywords = [
+              "abortCtrl",
+              "AbortController",
+              "isSending",
+              "signal:",
+              "AbortError",
+              "replyAsCharacter(",
+              "fetch(",
+          ]
+
+          printed = set()
+
+          for keyword in keywords:
+              print(f"\n--- {keyword} ---")
+              matches = [
+                  i for i, line in enumerate(lines)
+                  if keyword.lower() in line.lower()
+              ]
+
+              print("MATCH COUNT:", len(matches))
+
+              for idx in matches:
+                  start = max(0, idx - 3)
+                  end = min(len(lines), idx + 5)
+
+                  if (start, end) in printed:
+                      continue
+
+                  printed.add((start, end))
+
+                  print(f"\n[Lines {start + 1}-{end}]")
+
+                  for j in range(start, end):
+                      print(f"{j + 1}: {lines[j]}")
+
+          print("\nINSPECTION FINISHED")
+          PY
