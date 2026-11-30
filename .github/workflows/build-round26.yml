@@ -427,14 +427,25 @@ jobs:
           echo "--- 修复后的内存代码 ---"
           grep -n -A5 -B2 "memoryManager" project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
       
-            - name: Round27 Fix Cancelled AI Replies
-            shell: bash
-            run: |
+                  - name: Round27 Fix Cancelled AI Replies
+         shell: bash
+        run: |
           set -euo pipefail
 
           FILE="project/app/src/main/assets/index.html"
 
           echo "检查新版取消生成逻辑"
+
+          if grep -q "generationSerial" "$FILE" \
+            && grep -q "beginGeneration" "$FILE" \
+            && grep -q "finishGeneration" "$FILE"; then
+            echo "新版取消生成逻辑已经存在，跳过旧补丁"
+          else
+            echo "新版取消生成逻辑缺失，停止构建"
+            exit 1
+          fi
+
+          echo "取消生成逻辑检查通过"
 
           if grep -q "generationSerial" "$FILE" \
             && grep -q "beginGeneration" "$FILE" \
