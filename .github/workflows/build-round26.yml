@@ -426,7 +426,8 @@ jobs:
           PY
           echo "--- 修复后的内存代码 ---"
           grep -n -A5 -B2 "memoryManager" project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
-      -       - name: Round27 Fix Cancelled AI Replies
+      
+      - name: Round27 Fix Cancelled AI Replies
         shell: bash
         run: |
           set -euo pipefail
