@@ -1,0 +1,69 @@
+
+name: Round27 Cancel Source Inspection
+
+on:
+  push:
+    paths:
+      - '.github/workflows/round27-cancel-inspection.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract original source
+        run: |
+          set -e
+          mkdir -p extracted
+          unzip -q "无名_本地AI原生接入_Round17_版本统一修复_源码.zip" -d extracted
+          find extracted -name index.html -print -quit > html_path.txt
+          test -s html_path.txt
+
+      - name: Inspect cancel and memory logic
+        run: |
+          python3 <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("html_path.txt").read_text().strip()
+          src = Path(path).read_text(errors="replace")
+          lines = src.splitlines()
+
+          keywords = [
+              "abortCtrl.abort",
+              "abortCtrl = null",
+              "sendBtn",
+              "autoSaveTurnMemory",
+              "isSending",
+              "已停止生成",
+              "停止",
+          ]
+
+          for keyword in keywords:
+              print("\n" + "=" * 70)
+              print("KEYWORD:", keyword)
+              print("=" * 70)
+
+              indexes = [
+                  i for i, line in enumerate(lines)
+                  if keyword in line
+              ]
+
+              print("MATCHES:", len(indexes))
+
+              for i in indexes[:12]:
+                  start = max(0, i - 12)
+                  end = min(len(lines), i + 18)
+
+                  print(f"\n--- Lines {start+1}-{end} ---")
+
+                  for n in range(start, end):
+                      print(f"{n+1}: {lines[n]}")
+
+          print("\nINSPECTION COMPLETE")
+          PY
