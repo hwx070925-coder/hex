@@ -427,44 +427,25 @@ jobs:
           echo "--- 修复后的内存代码 ---"
           grep -n -A5 -B2 "memoryManager" project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
       
-      - name: Round27 Fix Cancelled AI Replies
-        shell: bash
-        run: |
+            - name: Round27 Fix Cancelled AI Replies
+            shell: bash
+            run: |
           set -euo pipefail
 
-          python3 <<'PY'
-          from pathlib import Path
+          FILE="project/app/src/main/assets/index.html"
 
-          p = Path("project/app/src/main/assets/index.html")
-          text = p.read_text(encoding="utf-8")
+          echo "检查新版取消生成逻辑"
 
-          patches = [
-              (
-                  "const msg={type:'ai',content:'',speakerIndex:charIdx,speakerUid:(charList[charIdx]&&charList[charIdx].uid)||undefined};",
-                  "const msg={type:'ai',content:'',speakerIndex:charIdx,speakerUid:(charList[charIdx]&&charList[charIdx].uid)||undefined};\n  let replyCompleted=false;"
-              ),
-              (
-                  "msg.content=stripNamePrefix((full||'').trim(), charList[charIdx]&&charList[charIdx].name)||'（模型没有返回内容）';",
-                  "msg.content=stripNamePrefix((full||'').trim(), charList[charIdx]&&charList[charIdx].name)||'（模型没有返回内容）';\n    replyCompleted=true;"
-              ),
-              (
-                  "if(!msg.content||!msg.content.trim()) msg.content='（回复失败：'+explainAIError(err)+'）';\n    throw err;",
-                  "if(err&&err.name==='AbortError'){\n      const idx=sess.msgs.indexOf(msg);\n      if(idx>=0) sess.msgs.splice(idx,1);\n      msg.content='';\n    }else{\n      if(!msg.content||!msg.content.trim()) msg.content='（回复失败：'+explainAIError(err)+'）';\n    }\n    throw err;"
-              ),
-              (
-                  "autoSaveTurnMemory(sess);",
-                  "if(replyCompleted) autoSaveTurnMemory(sess);"
-              )
-          ]
+          if grep -q "generationSerial" "$FILE" \
+            && grep -q "beginGeneration" "$FILE" \
+            && grep -q "finishGeneration" "$FILE"; then
+            echo "新版取消生成逻辑已经存在，跳过旧补丁"
+          else
+            echo "新版取消生成逻辑缺失，停止构建"
+            exit 1
+          fi
 
-          for old, new in patches:
-              if old not in text:
-                  raise SystemExit("修复失败：找不到目标代码，停止构建，防止错误修改")
-              text = text.replace(old, new, 1)
-
-          p.write_text(text, encoding="utf-8")
-          print("Round27取消生成修复完成")
-          PY
+          echo "取消生成逻辑检查通过"
   
       - name: Build APK
         working-directory: project
