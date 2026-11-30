@@ -477,3 +477,7 @@ jobs:
           path: build-logs/
           if-no-files-found: warn
           retention-days: 30
+      - name: Mark Round27
+        run: |
+          echo "Round27 build started"
+          echo "AI memory, context, player agency, cancellation and input fixes"
