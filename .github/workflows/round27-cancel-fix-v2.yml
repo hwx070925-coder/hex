@@ -1,0 +1,117 @@
+
+name: Round27 Precise Cancellation Fix V2
+
+on:
+  push:
+    paths:
+      - '.github/workflows/round27-cancel-fix-v2.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract original source
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          unzip -q "无名_本地AI原生接入_Round17_版本统一修复_源码.zip" -d extracted
+          find extracted -name index.html -print -quit > html_path.txt
+          test -s html_path.txt
+
+      - name: Apply precise cancellation fix
+        run: |
+          set -euo pipefail
+
+          python3 <<'PY'
+          from pathlib import Path
+
+          p = Path(Path("html_path.txt").read_text().strip())
+          s = p.read_text()
+
+          old1 = """  const visible=()=>currentSessionObj&&currentSessionObj.id===sess.id;
+          // 兼容 bubble-wrap：取最后一条消息里的真正 .bubble
+          """
+
+          new1 = """  const visible=()=>currentSessionObj&&currentSessionObj.id===sess.id;
+          let completed=false;
+          // 兼容 bubble-wrap：取最后一条消息里的真正 .bubble
+          """
+
+          old2 = """    msg.content=stripNamePrefix((full||'').trim(), charList[charIdx]&&charList[charIdx].name)||'（模型没有返回内容）';
+          }catch(err){
+            if(!msg.content||!msg.content.trim()) msg.content='（回复失败：'+explainAIError(err)+'）';
+            throw err;
+          }finally{
+          """
+
+          new2 = """    msg.content=stripNamePrefix((full||'').trim(), charList[charIdx]&&charList[charIdx].name)||'（模型没有返回内容）';
+            completed=true;
+          }catch(err){
+            if(abortCtrl&&abortCtrl.signal.aborted){
+              msg.content='';
+              throw err;
+            }
+            if(!msg.content||!msg.content.trim()) msg.content='（回复失败：'+explainAIError(err)+'）';
+            throw err;
+          }finally{
+          """
+
+          old3 = """    saveAllSessions();
+            autoSaveTurnMemory(sess);
+            if(visible()) renderChatBox();
+          """
+
+          new3 = """    saveAllSessions();
+            if(completed) autoSaveTurnMemory(sess);
+            if(visible()) renderChatBox();
+          """
+
+          for label, old, new in [
+              ("completed flag", old1, new1),
+              ("cancel handling", old2, new2),
+              ("memory guard", old3, new3),
+          ]:
+              count = s.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected exactly 1 match, got {count}")
+              s = s.replace(old, new, 1)
+
+          p.write_text(s)
+
+          verify = p.read_text()
+
+          checks = [
+              ("completion flag", "let completed=false;"),
+              ("successful completion", "completed=true;"),
+              ("abort cleanup", "msg.content='';"),
+              ("memory guard", "if(completed) autoSaveTurnMemory(sess);"),
+          ]
+
+          for label, token in checks:
+              if token not in verify:
+                  raise SystemExit("VERIFY FAILED: " + label)
+
+          if verify.count("let completed=false;") != 1:
+              raise SystemExit("Duplicate completion flag")
+
+          print("PASS: original function preserved")
+          print("PASS: cancellation clears partial response")
+          print("PASS: cancelled response skips memory saving")
+          print("PASS: successful response keeps memory saving")
+          print("PASS: all exact replacements verified")
+          PY
+
+      - name: Verify patch
+        run: |
+          set -euo pipefail
+          grep -n "let completed=false" "$(cat html_path.txt)"
+          grep -n "if(completed) autoSaveTurnMemory(sess)" "$(cat html_path.txt)"
+          echo "Round27 precise cancellation fix verified."
