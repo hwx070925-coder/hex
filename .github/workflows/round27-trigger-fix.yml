@@ -1,0 +1,30 @@
+name: Round27 Trigger Fix
+
+on:
+  push:
+    branches:
+      - main
+    - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check trigger
+        run: |
+          echo "Round27 trigger is working"
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Commit: $GITHUB_SHA"
+
+      - name: Verify build workflow
+        run: |
+          test -f .github/workflows/build-round26.yml
+          echo "Round26 build workflow exists"
