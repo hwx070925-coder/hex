@@ -1,0 +1,188 @@
+name: Wuming Round27 Cancellation Fix
+
+permissions:
+  contents: read
+
+on:
+  push:
+    paths:
+      - '.github/workflows/round27-cancellation-fix.yml'
+  workflow_dispatch:
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract original source
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          unzip -q "无名_本地AI原生接入_Round17_版本统一修复_源码.zip" -d extracted
+          find extracted -name index.html -print -quit > html_path.txt
+          test -s html_path.txt
+
+      - name: Fix cancellation and partial memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          html = Path("html_path.txt").read_text().strip()
+          p = Path(html)
+          source = p.read_text()
+
+          name = "replyAsCharacter"
+          pattern = re.compile(r"async\s+function\s+" + name + r"\s*\(")
+          matches = list(pattern.finditer(source))
+
+          if len(matches) != 1:
+              raise SystemExit(f"目标函数数量异常：{len(matches)}")
+
+          start = matches[0].start()
+          brace = source.find("{", matches[0].end())
+          depth = 0
+          quote = None
+          escaped = False
+          end = None
+
+          for i in range(brace, len(source)):
+              ch = source[i]
+              if quote:
+                  if escaped:
+                      escaped = False
+                  elif ch == "\\":
+                      escaped = True
+                  elif ch == quote:
+                      quote = None
+                  continue
+
+              if ch in ("'", '"', "`"):
+                  quote = ch
+              elif ch == "{":
+                  depth += 1
+              elif ch == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+
+          if end is None:
+              raise SystemExit("无法解析原函数边界")
+
+          replacement = r'''async function replyAsCharacter(sess, charIdx){
+            const messages=[{role:'system',content:await buildSystemPrompt(charIdx,sess)}]
+              .concat(buildHistoryMessages(sess));
+
+            const msg={
+              type:'ai',
+              content:'',
+              speakerIndex:charIdx,
+              speakerUid:(charList[charIdx]&&charList[charIdx].uid)||undefined
+            };
+
+            sess.msgs.push(msg);
+            if(currentSessionObj&&currentSessionObj.id===sess.id) renderChatBox();
+
+            const visible=()=>currentSessionObj&&currentSessionObj.id===sess.id;
+            const requestSignal=abortCtrl?abortCtrl.signal:null;
+            let completed=false;
+
+            const bubble=()=>{
+              const box=document.getElementById('chatbox');
+              if(!box) return null;
+              const last=box.lastElementChild;
+              if(!last) return null;
+              return last.classList.contains('bubble')
+                ? last
+                : (last.querySelector('.bubble')||last);
+            };
+
+            const typingEl=bubble();
+            if(visible()&&typingEl) typingEl.classList.add('typing');
+
+            try{
+              const full=await callAI(messages,(delta,all)=>{
+                if(requestSignal&&requestSignal.aborted) return;
+
+                msg.content=all;
+
+                if(visible()){
+                  const el=bubble();
+                  const span=el?el.querySelector('.bubble-text'):null;
+                  if(span) span.textContent=all;
+                  scrollChatToBottom();
+                }
+              },requestSignal,false);
+
+              if(requestSignal&&requestSignal.aborted){
+                throw new DOMException('已停止','AbortError');
+              }
+
+              msg.content=stripNamePrefix(
+                (full||'').trim(),
+                charList[charIdx]&&charList[charIdx].name
+              )||'（模型没有返回内容）';
+
+              completed=true;
+              return msg.content;
+
+            }catch(err){
+              // 中断或失败：清除已生成的半截文本
+              msg.content='';
+
+              // 让上层发送流程统一处理停止/失败提示
+              throw err;
+
+            }finally{
+              if(visible()){
+                const el=bubble();
+                if(el) el.classList.remove('typing');
+              }
+
+              // 取消/失败的生成不进入自动记忆
+              saveAllSessions();
+
+              if(completed){
+                autoSaveTurnMemory(sess);
+              }
+
+              if(visible()) renderChatBox();
+            }
+          }'''
+
+          source = source[:start] + replacement + source[end:]
+          p.write_text(source)
+
+          verify = p.read_text()
+          if "let completed=false;" not in verify:
+              raise SystemExit("完成状态检查失败")
+          if "if(completed){\n                autoSaveTurnMemory(sess);" not in verify:
+              raise SystemExit("记忆保存保护检查失败")
+          if "msg.content='';" not in verify:
+              raise SystemExit("取消时清理内容检查失败")
+
+          Path("patched_reply.js").write_text(replacement)
+          print("Round27 cancellation patch applied.")
+          print("Partial AI output is cleared on cancellation/failure.")
+          print("Cancelled replies will not enter automatic memory.")
+          PY
+
+      - name: JavaScript syntax validation
+        run: |
+          set -euo pipefail
+          node --check patched_reply.js
+          echo "JavaScript syntax validation passed."
+
+      - name: Verify source patch
+        run: |
+          set -euo pipefail
+          HTML="$(cat html_path.txt)"
+          grep -n -A12 "async function replyAsCharacter" "$HTML"
+          grep -n "autoSaveTurnMemory(sess)" "$HTML"
+          echo "Round27 patch verification passed."
