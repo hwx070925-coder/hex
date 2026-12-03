@@ -15,36 +15,38 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Extract Round27 Android source
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract Round27 source
         shell: bash
         run: |
           set -euo pipefail
-          ZIP='./无名_Round27_AI模型档案持久化_源码.zip'
-          test -s "$ZIP"
           mkdir -p extracted project build-logs output
-          unzip -q "$ZIP" -d extracted
+          unzip -q '无名_Round27_AI模型档案持久化_源码.zip' -d extracted
           SETTINGS="$(find extracted -type f -name settings.gradle.kts -print -quit)"
-          if [ -z "$SETTINGS" ]; then
-            echo 'ZIP 中找不到 settings.gradle.kts，停止构建' >&2
-            find extracted -maxdepth 4 -type f | head -100
-            exit 1
-          fi
+          test -n "$SETTINGS"
           PROJECT_DIR="$(dirname "$SETTINGS")"
           cp -a "$PROJECT_DIR/." project/
           test -f project/app/src/main/java/com/wuming/localai/MainActivity.kt
           test -f project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           test -f project/app/src/main/assets/index.html
-          echo 'Round27 Android source extracted.'
 
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v4
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
 
       - name: Install Android build tools
         shell: bash
@@ -55,7 +57,7 @@ jobs:
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.1"
           echo "$ANDROID_HOME/cmake/3.31.1/bin" >> "$GITHUB_PATH"
 
-      - name: Prepare llama.kt dependency when absent
+      - name: Prepare llama.kt
         shell: bash
         run: |
           set -euo pipefail
@@ -66,11 +68,11 @@ jobs:
             git -C project/libs/llama.kt checkout --detach d3c306d60007a714d820cb50c76086bc07aec055
             git -C project/libs/llama.kt submodule update --init --recursive
           fi
-          if [ -d project/libs/llama.kt ]; then
-            (cd project/libs/llama.kt && bash scripts/bootstrap.sh && bash scripts/build-opencl.sh)
-          fi
+          cd project/libs/llama.kt
+          bash scripts/bootstrap.sh
+          bash scripts/build-opencl.sh
 
-      - name: Configure Android llama module and JVM targets
+      - name: Configure Android project
         shell: bash
         run: |
           set -euo pipefail
@@ -78,88 +80,60 @@ jobs:
           from pathlib import Path
           import re
 
-          root=Path('project')
-          settings=root/'settings.gradle.kts'
-          s=settings.read_text()
-          if (root/'libs/llama.kt/llama-kt').exists():
+          root = Path("project")
+          settings = root / "settings.gradle.kts"
+          s = settings.read_text()
+
+          module = root / "libs/llama.kt/llama-kt"
+          if module.exists():
               if 'include(":llama-kt")' not in s:
                   s += '\ninclude(":llama-kt")\n'
-              line='project(":llama-kt").projectDir = file("libs/llama.kt/llama-kt")'
+              line = 'project(":llama-kt").projectDir = file("libs/llama.kt/llama-kt")'
               if line not in s:
-                  s += line+'\n'
+                  s += line + '\n'
               settings.write_text(s)
 
-              lib=root/'libs/llama.kt/llama-kt/build.gradle.kts'
-              if lib.exists():
-                  t=lib.read_text()
-                  if 'id("org.jetbrains.kotlin.android")' not in t and 'plugins {' in t:
-                      t=t.replace('plugins {','plugins {\n    id("org.jetbrains.kotlin.android")',1)
-                      lib.write_text(t)
-
-              app=root/'app/build.gradle.kts'
-              t=app.read_text()
-              if 'implementation(project(":llama-kt"))' not in t and 'dependencies {' in t:
-                  t=t.replace('dependencies {','dependencies {\n    implementation(project(":llama-kt"))',1)
+              app = root / "app/build.gradle.kts"
+              t = app.read_text()
+              if 'implementation(project(":llama-kt"))' not in t and "dependencies {" in t:
+                  t = t.replace(
+                      "dependencies {",
+                      'dependencies {\n    implementation(project(":llama-kt"))',
+                      1
+                  )
                   app.write_text(t)
 
-          for p in [root/'app/build.gradle.kts', root/'libs/llama.kt/llama-kt/build.gradle.kts']:
-              if not p.exists():
-                  continue
-              t=p.read_text()
-              if 'compileOptions {' in t:
-                  t=re.sub(
-                      r'compileOptions\s*\{[^}]*\}',
-                      'compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_21\n        targetCompatibility = JavaVersion.VERSION_21\n    }',
-                      t, count=1, flags=re.S
-                  )
-              if 'kotlinOptions {' in t:
-                  t=re.sub(
-                      r'kotlinOptions\s*\{[^}]*\}',
-                      'kotlinOptions {\n        jvmTarget = "21"\n    }',
-                      t, count=1, flags=re.S
-                  )
-              p.write_text(t)
-
-          print('Gradle project preparation complete')
+          print("Android project configuration checked.")
           PY
-
-      - name: Resolve Gradle wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -f project/gradlew ]; then
-            chmod +x project/gradlew
-          else
-            echo 'Gradle wrapper missing in source ZIP' >&2
-            exit 1
-          fi
 
       - name: Build debug APK
         working-directory: project
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace --max-workers=2 :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
+          gradle --no-daemon --stacktrace --max-workers=2 :app:assembleDebug 2>&1 | tee ../build-logs/gradle.log
 
-      - name: Verify and package APK
+      - name: Verify APK
         shell: bash
         run: |
           set -euo pipefail
-          APK='project/app/build/outputs/apk/debug/app-debug.apk'
+          APK="project/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
           cp "$APK" output/无名-Round27-debug.apk
-          printf 'Round27 debug APK；首次安装前请备份现有存档。\n' > output/安装说明.txt
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
+          echo "Round27 debug APK" > output/安装说明.txt
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: 无名-Round27-APK
           path: output/
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload build logs
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: Round27-build-logs
           path: build-logs/
