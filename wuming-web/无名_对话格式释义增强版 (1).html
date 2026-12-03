@@ -3099,6 +3099,8 @@ function nativeAIEventHandler(ev){
 if(!window.__wumingNativeEventBound){ window.addEventListener('WumingNativeAIEvent',nativeAIEventHandler); window.__wumingNativeEventBound=true; }
 function nativeAICommand(cmd){
   if(!nativeAIBridgeAvailable()) throw new Error('原生推理引擎尚未集成到当前 APK。');
+  window.WumingNativeAI.postMessage(JSON.stringify(cmd));
+}
 async function nativeAISelectSavedModel(path){
   if(!path)return;
   try{
@@ -3108,8 +3110,7 @@ async function nativeAISelectSavedModel(path){
     const sel=document.getElementById('nativeAISavedModels');
     window.__wumingNativeModelName=sel?.selectedOptions?.[0]?.textContent?.split(' · ')[0]||'GGUF模型';
   }catch(e){nativeAISetStatus(e.message||String(e));}
-}
-}
+  }
 function nativeAIRequest(type,payload,signal,onDelta,idleTimeoutMs){
   return new Promise((resolve,reject)=>{
     const id='wna_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
