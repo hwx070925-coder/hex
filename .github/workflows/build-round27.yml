@@ -101,7 +101,7 @@ jobs:
           assert final_text.count("fun getAIProfileStore()") == 1
           assert final_text.count("fun saveAIProfileStore(") == 1
           print("PASS: native AI profile storage bridge verified.")
-          PY 
+          PY
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
