@@ -95,7 +95,7 @@ jobs:
 
               app = root / "app/build.gradle.kts"
               t = app.read_text()
-                            # 统一 Java 编译目标为 21
+                      # 统一 Java 编译目标为 21
               if "compileOptions {" not in t:
                   if "android {" not in t:
                       raise SystemExit("app build file has no android block")
