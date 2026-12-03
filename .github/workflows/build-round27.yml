@@ -34,7 +34,7 @@ jobs:
           test -f project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           test -f project/app/src/main/assets/index.html
 
-           - name: Add native AI profile persistence bridge
+      - name: Add native AI profile persistence bridge
         shell: bash
         run: |
           set -euo pipefail
