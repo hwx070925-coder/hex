@@ -103,7 +103,7 @@ jobs:
                   )
                   app.write_text(t)
 
-                              # 修复 llama-kt 缺少 Kotlin Android 插件的问题
+          # 修复 llama-kt 缺少 Kotlin Android 插件的问题
           llama_build = root / "libs/llama.kt/llama-kt/build.gradle.kts"
           if llama_build.exists():
               lt = llama_build.read_text()
