@@ -143,9 +143,9 @@ jobs:
           p.write_text(text)
           print("已修复：普通 status 事件不再把已加载模型状态重置为 false")
           PY
-                - name: Replace APK HTML with new Wuming page
-          shell: bash
-          run: |
+      - name: Replace APK HTML with new Wuming page
+        shell: bash
+        run: |
           set -euo pipefail
           SOURCE="wuming-web/无名_对话格式释义增强版 (1).html"
           TARGET="project/app/src/main/assets/index.html"
