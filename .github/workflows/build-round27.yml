@@ -103,6 +103,22 @@ jobs:
                   )
                   app.write_text(t)
 
+                    # 修复 llama-kt 缺少 Kotlin Android 插件的问题
+          llama_build = root / "libs/llama.kt/llama-kt/build.gradle.kts"
+          if llama_build.exists():
+              lt = llama_build.read_text()
+              if 'id("org.jetbrains.kotlin.android")' not in lt and 'kotlin("android")' not in lt:
+                  if "plugins {" not in lt:
+                      raise SystemExit("llama-kt build file has no plugins block")
+                  lt = lt.replace(
+                      "plugins {",
+                      'plugins {\n    id("org.jetbrains.kotlin.android")',
+                      1
+                  )
+                  llama_build.write_text(lt)
+                  print("Applied Kotlin Android plugin to llama-kt.")
+              else:
+                  print("Kotlin Android plugin already present in llama-kt.")
           print("Android project configuration checked.")
           PY
 
