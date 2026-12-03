@@ -102,6 +102,106 @@ jobs:
           assert final_text.count("fun saveAIProfileStore(") == 1
           print("PASS: native AI profile storage bridge verified.")
           PY
+          
+      - name: Repair Android AI profile persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("project/app/src/main/assets/index.html")
+          html = path.read_text(encoding="utf-8")
+
+          helper = """function isWumingAndroidApp(){
+            return location.protocol === 'file:' &&
+              /Android/i.test(navigator.userAgent || '');
+          }
+          """
+
+          if "function isWumingAndroidApp()" not in html:
+              needle = "function nativeAIProfileStoreSave(profiles,activeId){"
+              assert html.count(needle) == 1, "找不到唯一的原生保存函数"
+              html = html.replace(needle, helper + needle, 1)
+
+          replacement = """function nativeAIProfileStoreSave(profiles,activeId){
+            if(!nativeAIProfileStoreAvailable()) return null;
+            try{
+              const expected = {
+                version:1,
+                profiles:Array.isArray(profiles)?profiles:[],
+                activeProfileId:String(activeId||'')
+              };
+              const raw = JSON.stringify(expected);
+              const committed = window.WumingNativeAI.saveAIProfileStore(raw) === true;
+              if(!committed) return false;
+
+              const verify = nativeAIProfileStoreRead();
+              const ok = verify.available && verify.readOk && verify.hasData &&
+                JSON.stringify(verify.data.profiles) === JSON.stringify(expected.profiles) &&
+                verify.data.activeProfileId === expected.activeProfileId;
+
+              window.__WUMING_AI_PROFILE_DIAG = {
+                bridgeAvailable:true,
+                saveCommitted:true,
+                readbackVerified:ok,
+                profileCount:expected.profiles.length,
+                checkedAt:new Date().toISOString()
+              };
+              return ok;
+            }catch(e){
+              console.error('原生模型档案保存及读回核对失败',e);
+              window.__WUMING_AI_PROFILE_DIAG = {
+                bridgeAvailable:true,
+                saveCommitted:false,
+                readbackVerified:false,
+                error:String(e)
+              };
+              return false;
+            }
+          }"""
+
+          html, count = re.subn(
+              r'(?ms)^function nativeAIProfileStoreSave\(profiles,activeId\)\{\n.*?^\}',
+              replacement,
+              html,
+              count=1
+          )
+          assert count == 1, "原生保存函数替换失败"
+
+          guard = """function persistProfiles(){
+            if(isWumingAndroidApp() && !nativeAIProfileStoreAvailable()){
+              aiProfileStorageWritable = false;
+              window.__WUMING_AI_PROFILE_DIAG = {
+                bridgeAvailable:false,
+                saveCommitted:false,
+                readbackVerified:false,
+                error:'Android App 原生存储桥接不可用，已阻止浏览器存储假保存'
+              };
+              console.error('Android App 原生模型档案存储桥接不可用，已阻止保存');
+              return false;
+            }"""
+
+          html, count = re.subn(
+              r'(?m)^function persistProfiles\(\)\{',
+              lambda m: guard,
+              html,
+              count=1
+          )
+          assert count == 1, "持久化保护检查插入失败"
+
+          old = "out.textContent = '已保存到本机浏览器';"
+          new = "out.textContent = isWumingAndroidApp() ? '已保存到本机 App，并已读回核对' : '已保存到本机浏览器';"
+          assert html.count(old) == 1, "找不到原保存成功提示"
+          html = html.replace(old, new, 1)
+
+          assert "readbackVerified:ok" in html
+          assert "阻止浏览器存储假保存" in html
+          path.write_text(html, encoding="utf-8")
+          print("PASS: Android 原生保存读回核对补丁已应用")
+          PY
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
