@@ -3035,8 +3035,42 @@ function nativeAISetStatus(text){ const el=document.getElementById('nativeAIStat
 function nativeAIEventHandler(ev){
   const d=ev&&ev.detail||{};
   if(d.type==='modelsList'){
-    try{const parsed=JSON.parse(d.text||'{}');const models=Array.isArray(parsed.models)?parsed.models:[];const sel=document.getElementById('nativeAISavedModels');if(sel){sel.innerHTML='';if(!models.length){const opt=document.createElement('option');opt.value='';opt.textContent='没有保存的模型';sel.appendChild(opt);}models.forEach(m=>{const opt=document.createElement('option');opt.value=String(m.path||'');opt.textContent=String(m.name||'模型')+' · '+Math.round((Number(m.bytes)||0)/1048576)+'MB';sel.appendChild(opt);});if(parsed.selected&&models.some(m=>m.path===parsed.selected))sel.value=parsed.selected;else if(models.length)sel.value=models[0].path;}if(parsed.selected){window.__wumingNativeModelUri=parsed.selected;const m=models.find(x=>x.path===parsed.selected);if(m)window.__wumingNativeModelName=m.name;}if(typeof nativeAISetStatus==='function')nativeAISetStatus(d.message||'模型列表已刷新');}catch(e){nativeAISetStatus('模型列表读取失败');}
+    const savedModel=localStorage.getItem('wuming_native_ai_selected_model')||'';
   }
+  try{
+  const parsed=JSON.parse(d.text||'{}');
+  const models=Array.isArray(parsed.models)?parsed.models:[];
+  const sel=document.getElementById('nativeAISavedModels');
+
+  if(sel){
+    sel.innerHTML='';
+    if(!models.length){
+      const opt=document.createElement('option');
+      opt.value='';
+      opt.textContent='没有保存的模型';
+      sel.appendChild(opt);
+    }
+    models.forEach(m=>{
+      const opt=document.createElement('option');
+      opt.value=String(m.path||'');
+      opt.textContent=String(m.name||'模型')+' · '+Math.round((Number(m.bytes)||0)/1048576)+'MB';
+      sel.appendChild(opt);
+    });
+  }
+
+  const target=[parsed.selected,savedModel].find(p=>p&&models.some(m=>m.path===p))||(models[0]?.path||'');
+
+  if(sel&&target)sel.value=target;
+  if(target){
+    window.__wumingNativeModelUri=target;
+    localStorage.setItem('wuming_native_ai_selected_model',target);
+    const m=models.find(x=>x.path===target);
+    if(m)window.__wumingNativeModelName=m.name;
+  }
+  nativeAISetStatus(d.message||'模型列表已刷新');
+}catch(e){
+  nativeAISetStatus('模型列表读取失败');
+}
   if(d.type==='nativeSettings'){try{const raw=JSON.parse(d.text||'{}'),allowed={context:[2048,4096,6144,8192],threads:[0,2,4,6,8],gpuLayers:[0,1,4,8,16,32]},cfg={};Object.keys(allowed).forEach(k=>{cfg[k]=allowed[k].includes(Number(raw[k]))?Number(raw[k]):({context:4096,threads:0,gpuLayers:0}[k]);});const ids={context:'nativeAIContext',threads:'nativeAIThreads',gpuLayers:'nativeAIGpuLayers'};Object.keys(ids).forEach(k=>{const el=document.getElementById(ids[k]);if(el&&Array.from(el.options).some(o=>o.value===String(cfg[k])))el.value=String(cfg[k]);});if(!Store.write('wuming_native_ai_settings',cfg))nativeAISetStatus('收到原生设置，但本地保存失败');}catch(e){nativeAISetStatus('原生设置数据无效');}}
   if(d.type==='modelLoaded'){ window.__wumingNativeModelLoaded=!!d.loaded; nativeAISetStatus(d.loaded?(d.message||('模型已加载：'+(d.name||window.__wumingNativeModelName||'本地模型'))):'模型未加载'); }
   if(d.type==='status'){ if(Object.prototype.hasOwnProperty.call(d,'loaded')) window.__wumingNativeModelLoaded=!!d.loaded; nativeAISetStatus(d.message|| (window.__wumingNativeModelLoaded?'模型已加载':'原生引擎已连接')); }
@@ -3045,7 +3079,12 @@ function nativeAIEventHandler(ev){
   // 模型选择是全局状态事件，不要求请求 ID；兼容 Android 端的无 ID 事件格式。
   if(d.type==='modelSelected'){
     const uri=String(d.uri||'');
-    if(uri){window.__wumingNativeModelUri=uri;window.__wumingNativeModelName=String(d.name||'GGUF模型');nativeAISetStatus('已选择：'+window.__wumingNativeModelName+'；请点击「加载模型」');}
+    if(uri){
+  window.__wumingNativeModelUri=uri;
+  window.__wumingNativeModelName=String(d.name||'GGUF模型');
+  localStorage.setItem('wuming_native_ai_selected_model',uri);
+  nativeAISetStatus('已选择：'+window.__wumingNativeModelName+'；请点击「加载模型」');
+    }
   }
   if(!d.id) return;
   const p=WUMING_NATIVE_PENDING[d.id]; if(!p||p.settled) return;
@@ -3060,7 +3099,16 @@ function nativeAIEventHandler(ev){
 if(!window.__wumingNativeEventBound){ window.addEventListener('WumingNativeAIEvent',nativeAIEventHandler); window.__wumingNativeEventBound=true; }
 function nativeAICommand(cmd){
   if(!nativeAIBridgeAvailable()) throw new Error('原生推理引擎尚未集成到当前 APK。');
-  window.WumingNativeAI.postMessage(JSON.stringify(cmd));
+async function nativeAISelectSavedModel(path){
+  if(!path)return;
+  try{
+    await nativeAIRequest('selectModel',{path},null,null);
+    window.__wumingNativeModelUri=String(path);
+    localStorage.setItem('wuming_native_ai_selected_model',String(path));
+    const sel=document.getElementById('nativeAISavedModels');
+    window.__wumingNativeModelName=sel?.selectedOptions?.[0]?.textContent?.split(' · ')[0]||'GGUF模型';
+  }catch(e){nativeAISetStatus(e.message||String(e));}
+}
 }
 function nativeAIRequest(type,payload,signal,onDelta,idleTimeoutMs){
   return new Promise((resolve,reject)=>{
