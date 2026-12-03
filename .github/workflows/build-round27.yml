@@ -34,6 +34,74 @@ jobs:
           test -f project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           test -f project/app/src/main/assets/index.html
 
+           - name: Add native AI profile persistence bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+
+          bridge = Path("project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt")
+          text = bridge.read_text()
+
+          has_get = "fun getAIProfileStore()" in text
+          has_save = "fun saveAIProfileStore(" in text
+
+          if has_get and has_save:
+              print("Native AI profile storage methods already exist.")
+          elif has_get or has_save:
+              raise SystemExit("Only one profile storage method exists. Stop to avoid duplicates.")
+          else:
+              needle = "    @JavascriptInterface\n    fun postMessage(raw: String) {"
+
+              if text.count(needle) != 1:
+                  raise SystemExit("Cannot safely locate native bridge insertion point.")
+
+              methods = """
+              private val aiProfilePrefs by lazy {
+                  activity.getSharedPreferences("wuming_native_ai", android.content.Context.MODE_PRIVATE)
+              }
+
+              @JavascriptInterface
+              fun getAIProfileStore(): String {
+                  if (closing) return ""
+                  return try {
+                      aiProfilePrefs.getString("ai_profiles_bundle", "") ?: ""
+                  } catch (_: Exception) {
+                      "__WUMING_AI_PROFILE_READ_ERROR__"
+                  }
+              }
+
+              @JavascriptInterface
+              fun saveAIProfileStore(raw: String): Boolean {
+                  if (closing || raw.length > 512 * 1024) return false
+                  return try {
+                      val obj = JSONObject(raw)
+                      val profiles = obj.optJSONArray("profiles") ?: return false
+                      if (profiles.length() > 100) return false
+                      if (!obj.has("activeProfileId") ||
+                          obj.optString("activeProfileId").length > 128) return false
+                      for (i in 0 until profiles.length()) {
+                          if (profiles.optJSONObject(i) == null) return false
+                      }
+                      aiProfilePrefs.edit()
+                          .putString("ai_profiles_bundle", obj.toString())
+                          .commit()
+                  } catch (_: Exception) {
+                      false
+                  }
+              }
+
+          """
+
+              text = text.replace(needle, methods + needle, 1)
+              bridge.write_text(text)
+
+          final_text = bridge.read_text()
+          assert final_text.count("fun getAIProfileStore()") == 1
+          assert final_text.count("fun saveAIProfileStore(") == 1
+          print("PASS: native AI profile storage bridge verified.")
+          PY 
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
