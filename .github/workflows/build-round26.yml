@@ -440,6 +440,34 @@ jobs:
           PY
           echo "--- 修复后的内存代码 ---"
           grep -n -A5 -B2 "memoryManager" project/app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+      - name: Fix Kotlin Android plugin resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+
+          p = Path("project/settings.gradle.kts")
+          s = p.read_text()
+
+          old = "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }"
+          new = """pluginManagement {
+              resolutionStrategy {
+                  eachPlugin {
+                      if (requested.id.id == "org.jetbrains.kotlin.android") {
+                          useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+                      }
+                  }
+              }
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }"""
+
+          if old not in s:
+              raise SystemExit("找不到原始 pluginManagement 配置，停止构建")
+
+          p.write_text(s.replace(old, new, 1))
+          print("Kotlin 插件解析规则已修复")
+          PY
       - name: Build APK
         working-directory: project
         shell: bash
