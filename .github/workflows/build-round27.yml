@@ -110,11 +110,16 @@ jobs:
               if 'id("org.jetbrains.kotlin.android")' not in lt and 'kotlin("android")' not in lt:
                   if "plugins {" not in lt:
                       raise SystemExit("llama-kt build file has no plugins block")
-                  lt = lt.replace(
-                      "plugins {",
-                      'plugins {\n    id("org.jetbrains.kotlin.android")',
-                      1
-                  )
+                                old_plugins = 'plugins { id("com.android.library") }'
+              new_plugins = (
+                  "plugins {" + chr(10)
+                  + '    id("com.android.library")' + chr(10)
+                  + '    id("org.jetbrains.kotlin.android")' + chr(10)
+                  + "}"
+              )
+              if old_plugins not in lt:
+                  raise SystemExit("Unexpected llama-kt plugins block")
+              lt = lt.replace(old_plugins, new_plugins, 1)
                   llama_build.write_text(lt)
                   print("Applied Kotlin Android plugin to llama-kt.")
               else:
