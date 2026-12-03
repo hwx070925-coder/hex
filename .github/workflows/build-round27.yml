@@ -95,6 +95,17 @@ jobs:
 
               app = root / "app/build.gradle.kts"
               t = app.read_text()
+                            # 统一 Java 编译目标为 21
+              if "compileOptions {" not in t:
+                  if "android {" not in t:
+                      raise SystemExit("app build file has no android block")
+                  t = t.replace(
+                      "android {",
+                      "android {\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_21\n        targetCompatibility = JavaVersion.VERSION_21\n    }",
+                      1
+                  )
+                  app.write_text(t)
+                  print("Applied Java 21 compile options.")
               if 'implementation(project(":llama-kt"))' not in t and "dependencies {" in t:
                   t = t.replace(
                       "dependencies {",
