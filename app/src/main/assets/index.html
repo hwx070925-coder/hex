@@ -2098,7 +2098,7 @@ function lockAIProfileStorage(reason){
     const used=new Set();
     aiProfiles=saved.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map(p=>{
       const id=typeof p.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(p.id)&&!used.has(p.id)?p.id:genUid();used.add(id);
-      const provider=typeof p.provider==='string'&&AI_PRESETS[p.provider]?p.provider:'custom';
+      const provider=typeof p.provider==='string'&&PROVIDER_PRESETS[p.provider]?p.provider:'custom';
       const base=String(p.baseUrl||'').trim();
       return Object.assign({},p,{id,name:String(p.name||'未命名模型').slice(0,80),provider,baseUrl:/^https?:\/\//i.test(base)?base.slice(0,2048):'',model:String(p.model||'').slice(0,256),apiKey:String(p.apiKey||''),stream:p.stream!==false,contextLimit:Math.min(200,Math.max(4,Math.round(Number(p.contextLimit)||24))),groupSpeakLimit:Math.min(99,Math.max(1,Math.round(Number(p.groupSpeakLimit)||3)))});
     });
