@@ -908,29 +908,38 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
       if(raw==='__WUMING_NATIVE_STORAGE_MISSING__'){
         var legacy=get.call(this,name);
         if(legacy!==null){
-          if(!bridge.setPersistentWebValue(name,legacy))
+          if(!bridge.setPersistentWebValue(name,legacy)){
+            window.__wumingNativeStorageFault='旧数据迁移失败：'+name;
             console.error('无名：旧网页数据迁移到 Android 私有存储失败：',name);
+          }
         }
         return legacy;
       }
       if(raw==='__WUMING_NATIVE_STORAGE_CLOSING__')
         throw new Error('Android 原生存储正在关闭，拒绝返回空数据');
       if(typeof raw==='string' && raw.indexOf('__WUMING_NATIVE_STORAGE_ERROR__:')===0)
-        throw new Error(raw.slice(34));
+        window.__wumingNativeStorageFault=raw.slice('__WUMING_NATIVE_STORAGE_ERROR__:'.length);
+        throw new Error(window.__wumingNativeStorageFault);
       return raw;
     };
     proto.setItem=function(key,value){
       if(this!==window.localStorage) return set.call(this,key,value);
+      if(window.__wumingNativeStorageFault) throw new Error('Android 原生存储处于保护状态：'+window.__wumingNativeStorageFault);
       var name=String(key), raw=String(value);
-      if(!bridge.setPersistentWebValue(name,raw))
+      if(!bridge.setPersistentWebValue(name,raw)){
+        window.__wumingNativeStorageFault='写入失败：'+name;
         throw new Error('Android 私有存储写入失败，已阻止本次数据覆盖：'+name);
+      }
       return set.call(this,name,raw);
     };
     proto.removeItem=function(key){
       if(this!==window.localStorage) return remove.call(this,key);
+      if(window.__wumingNativeStorageFault) throw new Error('Android 原生存储处于保护状态：'+window.__wumingNativeStorageFault);
       var name=String(key);
-      if(!bridge.removePersistentWebValue(name))
+      if(!bridge.removePersistentWebValue(name)){
+        window.__wumingNativeStorageFault='删除失败：'+name;
         throw new Error('Android 私有存储删除失败，已阻止本次数据删除：'+name);
+      }
       return remove.call(this,name);
     };
     window.__wumingNativeStorageMirror=true;
