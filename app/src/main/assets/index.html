@@ -2579,7 +2579,7 @@ function renderModelList(){
   const wrap = document.getElementById('aiModelList');
   if(!wrap) return;
   wrap.innerHTML = '';
-  renderAIProfileStorageDiagnostic();
+  // 诊断面板默认隐藏；保留 renderAIProfileStorageDiagnostic() 供后续故障排查时恢复。
   if(!aiProfiles.length){
     const empty=document.createElement('p');
     empty.className='format-hint';
