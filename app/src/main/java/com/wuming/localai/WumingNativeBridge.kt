@@ -99,17 +99,50 @@ class WumingNativeBridge(
     }
 
     private val prefs by lazy { activity.getSharedPreferences("wuming_native_ai", android.content.Context.MODE_PRIVATE) }
+    // Persist diagnostics separately so profile-store failures leave evidence after restart.
+    private val profileDiagPrefs by lazy {
+        activity.getSharedPreferences("wuming_profile_diag", android.content.Context.MODE_PRIVATE)
+    }
     @Volatile private var profileStoreLastOperation: String = "startup"
     @Volatile private var profileStoreLastResult: String = "not_checked"
     @Volatile private var profileStoreLastError: String = ""
     @Volatile private var profileStoreLastOperationAt: Long = System.currentTimeMillis()
 
-    private fun profileStoreRecord(operation: String, result: String, error: String = "") {
+    private fun profileStoreRecord(operation: String, result: String, error: String = "", raw: String? = null) {
         profileStoreLastOperation = operation
         profileStoreLastResult = result
         profileStoreLastError = error.take(500)
         profileStoreLastOperationAt = System.currentTimeMillis()
+        if (operation == "save") {
+            val digest = raw?.toByteArray(Charsets.UTF_8)?.let {
+                java.security.MessageDigest.getInstance("SHA-256").digest(it)
+                    .joinToString("") { b -> "%02x".format(b) }
+            } ?: ""
+            runCatching {
+                profileDiagPrefs.edit()
+                    .putString("last_save_result", result)
+                    .putString("last_save_error", error.take(500))
+                    .putLong("last_save_at", profileStoreLastOperationAt)
+                    .putInt("last_save_profile_count", runCatching {
+                        JSONObject(raw ?: "").optJSONArray("profiles")?.length() ?: -1
+                    }.getOrDefault(-1))
+                    .putInt("last_save_bytes", raw?.toByteArray(Charsets.UTF_8)?.size ?: -1)
+                    .putString("last_save_sha256", digest)
+                    .commit()
+            }
+        }
+        runCatching {
+            profileDiagPrefs.edit()
+                .putString("last_operation", operation)
+                .putString("last_result", result)
+                .putString("last_error", error.take(500))
+                .putLong("last_operation_at", profileStoreLastOperationAt)
+                .commit()
+        }
     }
+
+    private fun profileStoreFile(): File =
+        File(activity.applicationInfo.dataDir, "shared_prefs/wuming_native_ai.xml")
 
     /** Synchronous, app-private persistence for the small AI profile bundle.
      *  One SharedPreferences key keeps profiles + active ID atomic across restarts.
@@ -138,32 +171,32 @@ class WumingNativeBridge(
             return false
         }
         if (raw.length > 512 * 1024) {
-            profileStoreRecord("save", "rejected_size", "档案 JSON 超过 512 KB")
+            profileStoreRecord("save", "rejected_size", "档案 JSON 超过 512 KB", raw)
             return false
         }
         return try {
             val obj = JSONObject(raw)
             val profiles = obj.optJSONArray("profiles")
             if (profiles == null || profiles.length() > 100 || !obj.has("activeProfileId") || obj.optString("activeProfileId").length > 128) {
-                profileStoreRecord("save", "rejected_format", "档案结构不符合要求")
+                profileStoreRecord("save", "rejected_format", "档案结构不符合要求", raw)
                 return false
             }
             for (i in 0 until profiles.length()) if (profiles.optJSONObject(i) == null) {
-                profileStoreRecord("save", "rejected_profile", "第 ${i + 1} 个档案不是对象")
+                profileStoreRecord("save", "rejected_profile", "第 ${i + 1} 个档案不是对象", raw)
                 return false
             }
             val normalized = obj.toString()
             val committed = prefs.edit().putString("ai_profiles_bundle", normalized).commit()
             if (!committed) {
-                profileStoreRecord("save", "commit_failed", "SharedPreferences.commit() 返回 false")
+                profileStoreRecord("save", "commit_failed", "SharedPreferences.commit() 返回 false", raw)
                 return false
             }
             val readBack = prefs.getString("ai_profiles_bundle", null)
             val verified = readBack == normalized
-            profileStoreRecord("save", if (verified) "committed_verified" else "readback_mismatch", if (verified) "" else "写入后读回内容不一致")
+            profileStoreRecord("save", if (verified) "committed_verified" else "readback_mismatch", if (verified) "" else "写入后读回内容不一致", normalized)
             verified
         } catch (e: Exception) {
-            profileStoreRecord("save", "error", e.message ?: e.javaClass.simpleName)
+            profileStoreRecord("save", "error", e.message ?: e.javaClass.simpleName, raw)
             false
         }
     }
@@ -173,15 +206,31 @@ class WumingNativeBridge(
         return try {
             val raw = prefs.getString("ai_profiles_bundle", "") ?: ""
             val count = try { JSONObject(raw).optJSONArray("profiles")?.length() ?: 0 } catch (_: Exception) { -1 }
+            val dataFile = profileStoreFile()
+            val diagFile = File(activity.applicationInfo.dataDir, "shared_prefs/wuming_profile_diag.xml")
             JSONObject()
-                .put("lastOperation", profileStoreLastOperation)
-                .put("lastResult", profileStoreLastResult)
-                .put("lastError", profileStoreLastError)
-                .put("lastOperationAt", profileStoreLastOperationAt)
+                .put("lastOperation", profileDiagPrefs.getString("last_operation", profileStoreLastOperation))
+                .put("lastResult", profileDiagPrefs.getString("last_result", profileStoreLastResult))
+                .put("lastError", profileDiagPrefs.getString("last_error", profileStoreLastError))
+                .put("lastOperationAt", profileDiagPrefs.getLong("last_operation_at", profileStoreLastOperationAt))
+                .put("lastSaveResult", profileDiagPrefs.getString("last_save_result", "none"))
+                .put("lastSaveError", profileDiagPrefs.getString("last_save_error", ""))
+                .put("lastSaveAt", profileDiagPrefs.getLong("last_save_at", 0L))
+                .put("lastSaveProfileCount", profileDiagPrefs.getInt("last_save_profile_count", -1))
+                .put("lastSaveBytes", profileDiagPrefs.getInt("last_save_bytes", -1))
+                .put("lastSaveSha256", profileDiagPrefs.getString("last_save_sha256", ""))
                 .put("storedProfileCount", count)
                 .put("storedBytes", raw.toByteArray(Charsets.UTF_8).size)
+                .put("storedSha256", if (raw.isBlank()) "" else java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { b -> "%02x".format(b) })
                 .put("hasData", raw.isNotBlank())
                 .put("packageName", activity.packageName)
+                .put("dataFileExists", dataFile.exists())
+                .put("dataFileBytes", if (dataFile.exists()) dataFile.length() else -1L)
+                .put("dataFileModifiedAt", if (dataFile.exists()) dataFile.lastModified() else 0L)
+                .put("diagFileExists", diagFile.exists())
+                .put("diagFileBytes", if (diagFile.exists()) diagFile.length() else -1L)
+                .put("diagFileModifiedAt", if (diagFile.exists()) diagFile.lastModified() else 0L)
                 .put("closing", closing)
                 .toString()
         } catch (e: Exception) {
