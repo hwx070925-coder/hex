@@ -1,4 +1,4 @@
-name: Build Wuming Round27 local AI
+name: Build Wuming Round28 native persistent storage
 permissions:
   contents: read
 on:
@@ -94,6 +94,10 @@ jobs:
           printf 'source_html_sha256=%s\napk_html_sha256=%s\n' "$SOURCE_HTML_SHA" "$APK_HTML_SHA" | tee build-logs/html-integrity.txt
           test "$SOURCE_HTML_SHA" = "$APK_HTML_SHA" || { echo 'APK embedded HTML differs from the checked source HTML' >&2; exit 1; }
           grep -q 'getAIProfileStoreDiagnostic' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+          grep -q 'getPersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+          grep -q 'setPersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+          grep -q 'removePersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+          grep -q 'installNativeStorageMirror' app/src/main/assets/index.html
           grep -q 'beginBackupExport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'requestBackupImport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
@@ -103,11 +107,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round27-本地AI-debug-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round28-原生持久化-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
-          { echo "版本：0.27.0-preview"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
+          { echo "版本：0.28.0-preview-safe"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
-          无名本地AI Android 预览版 Round27
+          无名本地AI Android 预览版 Round28
           
           这是 debug 测试 APK，目标 ABI：arm64-v8a（适用于 iQOO 13 等 ARM64 手机）。
           下载 GitHub Actions Artifact ZIP 后解压，点击 APK 安装；若 Android 阻止安装，请按系统提示允许该来源安装应用。
