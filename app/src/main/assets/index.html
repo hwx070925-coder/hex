@@ -890,6 +890,56 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
 <script>
 
+/* ---- Android 原生持久化镜像：保留同步 localStorage API，关键数据同时写入 App 私有文件 ---- */
+(function installNativeStorageMirror(){
+  var bridge=window.WumingNativeAI;
+  if(!bridge || typeof bridge.getPersistentWebValue!=='function' ||
+     typeof bridge.setPersistentWebValue!=='function' ||
+     typeof bridge.removePersistentWebValue!=='function') return;
+  try{
+    var proto=window.Storage&&window.Storage.prototype;
+    if(!proto || proto.__wumingNativeMirrorInstalled) return;
+    var get=proto.getItem, set=proto.setItem, remove=proto.removeItem;
+    Object.defineProperty(proto,'__wumingNativeMirrorInstalled',{value:true,configurable:false});
+    proto.getItem=function(key){
+      if(this!==window.localStorage) return get.call(this,key);
+      var name=String(key);
+      var raw=bridge.getPersistentWebValue(name);
+      if(raw==='__WUMING_NATIVE_STORAGE_MISSING__'){
+        var legacy=get.call(this,name);
+        if(legacy!==null){
+          if(!bridge.setPersistentWebValue(name,legacy))
+            console.error('无名：旧网页数据迁移到 Android 私有存储失败：',name);
+        }
+        return legacy;
+      }
+      if(raw==='__WUMING_NATIVE_STORAGE_CLOSING__')
+        throw new Error('Android 原生存储正在关闭，拒绝返回空数据');
+      if(typeof raw==='string' && raw.indexOf('__WUMING_NATIVE_STORAGE_ERROR__:')===0)
+        throw new Error(raw.slice(34));
+      return raw;
+    };
+    proto.setItem=function(key,value){
+      if(this!==window.localStorage) return set.call(this,key,value);
+      var name=String(key), raw=String(value);
+      if(!bridge.setPersistentWebValue(name,raw))
+        throw new Error('Android 私有存储写入失败，已阻止本次数据覆盖：'+name);
+      return set.call(this,name,raw);
+    };
+    proto.removeItem=function(key){
+      if(this!==window.localStorage) return remove.call(this,key);
+      var name=String(key);
+      if(!bridge.removePersistentWebValue(name))
+        throw new Error('Android 私有存储删除失败，已阻止本次数据删除：'+name);
+      return remove.call(this,name);
+    };
+    window.__wumingNativeStorageMirror=true;
+  }catch(err){
+    console.error('无名：Android 原生存储适配安装失败',err);
+    window.__wumingNativeStorageMirror=false;
+  }
+})();
+
 /* ---- 存储层：localStorage 读写统一容错，坏数据/隐私模式/配额超限都不再让整个脚本崩溃 ---- */
 const Store = {
   _mem: {},
