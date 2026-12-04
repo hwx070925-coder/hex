@@ -2087,6 +2087,23 @@ function lockAIProfileStorage(reason){
     storageWritable:!!aiProfileStorageWritable,
     capturedAt:new Date().toISOString()
   };
+  } catch(startupError) {
+    const message=String(startupError && (startupError.stack || startupError.message) || startupError);
+    console.error('AI profile startup initialization failed at '+startupStage, startupError);
+    lockAIProfileStorage('启动初始化异常（'+startupStage+'）；已暂停自动写入，原生档案保留');
+    let nativeNow=null;
+    try { nativeNow=nativeAIProfileStoreRead(); } catch(_) {}
+    window.__WUMING_AI_STARTUP_DIAG={
+      failed:true, stage:startupStage, error:message.slice(0,1600),
+      nativeAvailable:!!(nativeNow&&nativeNow.available),
+      nativeReadOk:!!(nativeNow&&nativeNow.readOk),
+      nativeHasData:!!(nativeNow&&nativeNow.hasData),
+      nativeProfileCount:nativeNow&&nativeNow.hasData&&nativeNow.data&&Array.isArray(nativeNow.data.profiles)?nativeNow.data.profiles.length:-1,
+      pageProfileCount:Array.isArray(aiProfiles)?aiProfiles.length:-1,
+      storageWritable:false, capturedAt:new Date().toISOString()
+    };
+    try { Store._fail('模型档案启动初始化异常，已暂停写入保护原档案：'+startupStage, startupError); } catch(_) {}
+  }
 })();
 
 function findProfile(id){ return aiProfiles.find(p=>p.id===id) || null; }
