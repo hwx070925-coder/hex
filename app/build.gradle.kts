@@ -14,6 +14,13 @@ android {
         versionName = "0.27.0-preview"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+    kotlinOptions {
+        jvmTarget = "21"
+    }
     buildFeatures { buildConfig = true }
 }
 
