@@ -1966,7 +1966,11 @@ function lockAIProfileStorage(reason){
 }
 
 (function initAIProfiles(){
+  let startupStage='begin';
+  try {
+  startupStage='native-read';
   const nativeSaved=nativeAIProfileStoreRead();
+  startupStage='read-source';
   let profilesRaw=null, activeRaw=null, legacyRaw=null, saved=[];
   let storageSafe=true;
   let startupParsedProfileCount=-1;
@@ -1987,6 +1991,7 @@ function lockAIProfileStorage(reason){
     lockAIProfileStorage('Android 原生模型档案读取失败或数据损坏；已暂停自动写入');
   }
 
+  startupStage='parse-profiles';
   try{
     if(profilesRaw!==null && profilesRaw!==''){
       saved=JSON.parse(profilesRaw);
@@ -2006,6 +2011,7 @@ function lockAIProfileStorage(reason){
     catch(e){ storageSafe=false; lockAIProfileStorage('旧版模型配置读取失败；已暂停迁移'); }
   }
 
+  startupStage='normalize-profiles';
   if(Array.isArray(saved)){
     const used=new Set();
     aiProfiles=saved.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map(p=>{
@@ -2030,6 +2036,7 @@ function lockAIProfileStorage(reason){
   }
   if(!findProfile(activeProfileId)&&aiProfiles.length) activeProfileId=aiProfiles[0].id;
 
+  startupStage='persist-normalized-startup-state';
   if(storageSafe){
     if(nativeSaved.available){
       // 空库且没有旧档案可迁移时，不在启动阶段写入空数组；避免初始化过程误覆盖可恢复的数据。
@@ -2063,7 +2070,9 @@ function lockAIProfileStorage(reason){
   if(!aiProfileStorageWritable){
     Store._fail('模型配置读取或保存状态异常：已暂停自动写入，避免覆盖原有档案',new Error(aiProfileStorageLockReason));
   }
+  startupStage='sync-active-config';
   syncActiveConfig();
+  startupStage='startup-diagnostic';
   window.__WUMING_AI_STARTUP_DIAG={
     nativeAvailable:!!nativeSaved.available,
     nativeReadOk:!!nativeSaved.readOk,
