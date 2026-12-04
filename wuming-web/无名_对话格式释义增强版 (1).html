@@ -1858,18 +1858,64 @@ function resolveImportedActiveProfile(profiles,hasProfileData,requestedId,curren
   if(!hasProfileData)return currentId||'';
   return _asArray(profiles).some(p=>p&&p.id===requestedId)?requestedId:(_asArray(profiles)[0]&&_asArray(profiles)[0].id||'');
 }
+
 function persistProfiles(){
-  const writes=[[AI_PROFILES_KEY,JSON.stringify(aiProfiles)],[AI_ACTIVE_KEY,activeProfileId||'']];
-  const old={}; let snapshotOk=true; writes.forEach(([k])=>{try{old[k]=localStorage.getItem(k);}catch(e){snapshotOk=false;}});
-  if(!snapshotOk){Store._fail('模型配置无法读取原始存储状态，已取消保存以保护数据',new Error('profile snapshot failed'));return false;}
-  try{ for(const [k,v] of writes)localStorage.setItem(k,v); return true; }
-  catch(err){
+  window.__AI_PROFILE_SAVE_ERROR__ = '';
+  const writes=[
+    [AI_PROFILES_KEY,JSON.stringify(aiProfiles)],
+    [AI_ACTIVE_KEY,activeProfileId||'']
+  ];
+  const old={};
+  let snapshotOk=true;
+
+  writes.forEach(([k])=>{
+    try{old[k]=localStorage.getItem(k);}
+    catch(e){
+      snapshotOk=false;
+      window.__AI_PROFILE_SAVE_ERROR__ =
+        '读取原配置失败：'+k+'；'+(e.message||String(e));
+    }
+  });
+
+  if(!snapshotOk){
+    Store._fail('模型配置无法读取原始存储状态',new Error(window.__AI_PROFILE_SAVE_ERROR__));
+    return false;
+  }
+
+  let currentKey='';
+  try{
+    for(const [k,v] of writes){
+      currentKey=k;
+      localStorage.setItem(k,v);
+      if(localStorage.getItem(k)!==v){
+        throw new Error('写入后读回内容不一致');
+      }
+    }
+    return true;
+  }catch(err){
+    window.__AI_PROFILE_SAVE_ERROR__ =
+      '写入失败位置：'+currentKey+
+      '；错误类型：'+(err.name||'Error')+
+      '；具体原因：'+(err.message||String(err));
+
     let rollbackOk=true;
-    writes.forEach(([k])=>{try{if(old[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[k]);if(localStorage.getItem(k)!==old[k])rollbackOk=false;}catch(e){rollbackOk=false;console.error('AI profile rollback failed:',k,e);}});
-    if(!rollbackOk){Store._transactionRecoveryFailed=true;toast('模型配置保存失败且回滚未能确认！请立即导出备份；已暂停后续多键保存');}
-    Store._fail('模型配置保存失败（可能是存储空间不足）',err); return false;
+    writes.forEach(([k])=>{
+      try{
+        if(old[k]===null)localStorage.removeItem(k);
+        else localStorage.setItem(k,old[k]);
+        if(localStorage.getItem(k)!==old[k])rollbackOk=false;
+      }catch(e){rollbackOk=false;}
+    });
+
+    if(!rollbackOk){
+      Store._transactionRecoveryFailed=true;
+    }
+
+    console.error('AI模型档案保存失败：',window.__AI_PROFILE_SAVE_ERROR__,err);
+    return false;
   }
 }
+
 
 let isSending = false;
 let abortCtrl = null;
