@@ -1129,6 +1129,10 @@ function nativeMemVecSave(method,key,value){
         return false;
       }
     }catch(e){Store._fail('Android 原生记忆向量写入失败：'+key,e);return false;}
+    // localStorage is only a compatibility backup in the APK. If its quota is smaller
+    // than the native file allowance, keep the verified native commit authoritative.
+    try{localStorage.setItem(key,raw);}catch(e){console.warn('无名：原生向量已保存，但 localStorage 备份未更新：',key,e);}
+    return true;
   }
   return Store.write(key,safe);
 }
