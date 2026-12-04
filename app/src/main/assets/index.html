@@ -5175,6 +5175,14 @@ window.__wumingBackupExportResult=function(ok,message){toast(message||(ok?'备�
 function rollbackLocalBackupImport(keys,oldRaw,oldState){
   let rollbackOk=true;
   for(const k of keys){try{if(oldRaw[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,oldRaw[k]);if(localStorage.getItem(k)!==oldRaw[k])rollbackOk=false;}catch(e){rollbackOk=false;console.error('Backup import rollback failed:',k,e);}}
+  if(window.WumingNativeAI && typeof window.WumingNativeAI.saveMemVecStore==='function'){
+    try{if(window.WumingNativeAI.saveMemVecStore(JSON.stringify(_asObject(oldState.vectors)))!==true)rollbackOk=false;}
+    catch(e){rollbackOk=false;console.error('Native vector rollback failed',e);}
+  }
+  if(window.WumingNativeAI && typeof window.WumingNativeAI.saveMemVecProbe==='function'){
+    try{if(window.WumingNativeAI.saveMemVecProbe(JSON.stringify(_asObject(oldState.vecProbe)))!==true)rollbackOk=false;}
+    catch(e){rollbackOk=false;console.error('Native vector probe rollback failed',e);}
+  }
   charList=oldState.chars; worldList=oldState.worlds; sessionList=oldState.sessions; charMemories=oldState.memories; memArchives=oldState.archives; xpList=oldState.xp; desireModules=oldState.desire; memDailyLog=oldState.daily; memVecs=oldState.vectors; aiProfiles=oldState.profiles; activeProfileId=oldState.active; embConfig=oldState.emb; vecProbe=oldState.vecProbe;
   if(!rollbackOk){Store._transactionRecoveryFailed=true;toast('备份导入失败，且部分存储回滚未能确认！请立即导出备份；已暂停后续多键保存');}
   return rollbackOk;
@@ -5267,6 +5275,14 @@ function importLocalData(file){
         for(const [k,v] of writes){
           if(k===AI_ACTIVE_KEY){try{localStorage.setItem(k,String(v||''));}catch(e){Store._fail('模型配置保存失败',e);throw new Error('模型配置保存失败');}}
           else if(!Store.write(k,v)) throw new Error('存储空间不足或写入失败');
+          if(k==='无名_memory_vec_v1' && window.WumingNativeAI &&
+             typeof window.WumingNativeAI.saveMemVecStore==='function' &&
+             window.WumingNativeAI.saveMemVecStore(JSON.stringify(_asObject(v)))!==true)
+            throw new Error('Android 原生记忆向量写入失败，导入已取消');
+          if(k==='无名_memory_vec_probe_v1' && window.WumingNativeAI &&
+             typeof window.WumingNativeAI.saveMemVecProbe==='function' &&
+             window.WumingNativeAI.saveMemVecProbe(JSON.stringify(_asObject(v)))!==true)
+            throw new Error('Android 原生向量探测状态写入失败，导入已取消');
         }
         // APK 中模型档案的权威副本位于 Android 私有存储；备份导入时同步提交。
         // 原生存储若处于只读保护状态，拒绝覆盖未知的原生档案。
