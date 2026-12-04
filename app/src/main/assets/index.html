@@ -918,9 +918,13 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
       }
       if(raw==='__WUMING_NATIVE_STORAGE_CLOSING__')
         throw new Error('Android 原生存储正在关闭，拒绝返回空数据');
-      if(typeof raw==='string' && raw.indexOf('__WUMING_NATIVE_STORAGE_ERROR__:')===0)
+      if(typeof raw==='string' && raw.indexOf('__WUMING_NATIVE_STORAGE_ERROR__:')===0){
         window.__wumingNativeStorageFault=raw.slice('__WUMING_NATIVE_STORAGE_ERROR__:'.length);
         throw new Error(window.__wumingNativeStorageFault);
+      }
+      // Rehydrate WebView's view when Android has the authoritative copy. This keeps
+      // Storage.length/key() and legacy code coherent without making WebView the source of truth.
+      try{if(get.call(this,name)!==raw) set.call(this,name,raw);}catch(_){/* native copy remains authoritative */}
       return raw;
     };
     proto.setItem=function(key,value){
