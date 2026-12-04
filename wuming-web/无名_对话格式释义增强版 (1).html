@@ -2348,7 +2348,7 @@ function saveModelProfile(silent){
   }
   if(!persistProfiles()){
     aiProfiles=oldProfiles; activeProfileId=oldActive; editingProfileId=oldEditing; syncActiveConfig();
-    if(!silent) out.textContent='保存失败，原配置已保留';
+    if(!silent) out.textContent='保存失败：'+(window.__AI_PROFILE_SAVE_ERROR__||'未能获取具体原因')+'；原配置已保留';
     return false;
   }
   syncActiveConfig();
