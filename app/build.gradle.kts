@@ -7,11 +7,13 @@ android {
     namespace = "com.wuming.localai"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.wuming.localai"
+        // Separate application ID so this safety-test build can coexist with
+        // the user's installed app and cannot overwrite its private data.
+        applicationId = "com.wuming.localai.preview"
         minSdk = 29
         targetSdk = 35
         versionCode = 27
-        versionName = "0.27.0-preview"
+        versionName = "0.27.0-preview-safe"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
