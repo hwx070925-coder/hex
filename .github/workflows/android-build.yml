@@ -1,4 +1,4 @@
-name: Build Wuming Round31 native vector persistence
+name: Build Wuming Round32 model profile initialization fix
 permissions:
   contents: read
 on:
