@@ -903,6 +903,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
     Object.defineProperty(proto,'__wumingNativeMirrorInstalled',{value:true,configurable:false});
     proto.getItem=function(key){
       if(this!==window.localStorage) return get.call(this,key);
+      if(window.__wumingNativeStorageFault) throw new Error('Android 原生存储处于保护状态：'+window.__wumingNativeStorageFault);
       var name=String(key);
       var raw=bridge.getPersistentWebValue(name);
       if(raw==='__WUMING_NATIVE_STORAGE_MISSING__'){
@@ -940,7 +941,11 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         window.__wumingNativeStorageFault='删除失败：'+name;
         throw new Error('Android 私有存储删除失败，已阻止本次数据删除：'+name);
       }
-      return remove.call(this,name);
+      try{return remove.call(this,name);}
+      catch(err){
+        window.__wumingNativeStorageFault='网页存储删除未完成：'+name;
+        throw err;
+      }
     };
     window.__wumingNativeStorageMirror=true;
   }catch(err){
