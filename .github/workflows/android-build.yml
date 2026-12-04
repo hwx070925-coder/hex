@@ -53,6 +53,17 @@ jobs:
           git fetch --depth 1 origin d3c306d60007a714d820cb50c76086bc07aec055 2>&1 | tee ../../build-logs/pin-fetch.log
           git checkout --detach d3c306d60007a714d820cb50c76086bc07aec055 2>&1 | tee ../../build-logs/pin-checkout.log
           git submodule update --init --recursive 2>&1 | tee ../../build-logs/submodules.log
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("llama-kt/build.gradle.kts")
+          s = p.read_text()
+          old = 'plugins { id("com.android.library") }'
+          new = 'plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }'
+          if old not in s:
+              raise SystemExit("Expected llama-kt Android library plugin declaration was not found")
+          p.write_text(s.replace(old, new, 1))
+          print("Applied Kotlin Android plugin to llama-kt module")
+          PY
           test -f scripts/bootstrap.sh
           test -f scripts/build-opencl.sh
           bash scripts/bootstrap.sh 2>&1 | tee ../../build-logs/bootstrap.log
