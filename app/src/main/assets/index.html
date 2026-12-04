@@ -2454,6 +2454,8 @@ function renderAIProfileStorageDiagnostic(){
   status.push('当前页面档案：'+aiProfiles.length+' 个');
   status.push('写入状态：'+(aiProfileStorageWritable?'允许':'已锁定保护'));
   const startup=window.__WUMING_AI_STARTUP_DIAG||{};
+  if(startup.failed) status.push('启动初始化异常：'+(startup.stage||'未知阶段'));
+  if(startup.error) status.push('启动错误详情：'+String(startup.error).slice(0,1200));
   if(startup.nativeProfileCount!==undefined) status.push('启动原生档案数：'+startup.nativeProfileCount);
   if(startup.parsedProfileCount!==undefined) status.push('启动解析档案数：'+startup.parsedProfileCount);
   if(startup.acceptedProfileCount!==undefined) status.push('启动接纳档案数：'+startup.acceptedProfileCount);
