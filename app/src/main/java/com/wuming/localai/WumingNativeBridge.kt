@@ -78,12 +78,14 @@ class WumingNativeBridge(
 
     @JavascriptInterface
     fun setPersistentWebValue(key: String, raw: String): Boolean {
-        if (closing || raw.length > 32 * 1024 * 1024) return false
+        if (closing) return false
         return try {
+            val bytes = raw.toByteArray(Charsets.UTF_8)
+            if (bytes.size > 32 * 1024 * 1024) return false
             val target = webStorageFile(key)
             val temp = File(target.parentFile, target.name + ".tmp")
             java.io.FileOutputStream(temp).use { stream ->
-                stream.write(raw.toByteArray(Charsets.UTF_8))
+                stream.write(bytes)
                 stream.fd.sync()
             }
             try {
@@ -96,7 +98,7 @@ class WumingNativeBridge(
                 java.nio.file.Files.move(temp.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             }
-            target.isFile && target.length() == raw.toByteArray(Charsets.UTF_8).size.toLong() &&
+            target.isFile && target.length() == bytes.size.toLong() &&
                 target.readText(Charsets.UTF_8) == raw
         } catch (_: Exception) {
             false
