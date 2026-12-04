@@ -115,12 +115,12 @@ jobs:
           
           这是 debug 测试 APK，目标 ABI：arm64-v8a（适用于 iQOO 13 等 ARM64 手机）。
           下载 GitHub Actions Artifact ZIP 后解压，点击 APK 安装；若 Android 阻止安装，请按系统提示允许该来源安装应用。
-          此 APK 为 Round27 debug 测试包。安装前请先确认设备上已有版本的数据迁移方案；GGUF 加载、档案重启持久化、备份导入/导出及 GPU 加速均需实机验证。
+          此 APK 为 Round28 debug 测试包，包名 com.wuming.localai.preview。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
           EOF
       - name: Upload install package
         uses: actions/upload-artifact@v4
         with:
-          name: 无名-Round27-本地AI-APK
+          name: 无名-Round28-原生持久化-APK
           path: build-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -139,10 +139,10 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: |
           {
-            echo "## 无名 Round27 Android 构建"
+            echo "## 无名 Round28 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
-            echo "- 版本：0.27.0-preview"
+            echo "- 版本：0.28.0-preview-safe"
             echo "- 目标：arm64-v8a debug APK"
-            echo "- 成功时下载 Artifact：无名-Round27-本地AI-APK"
+            echo "- 成功时下载 Artifact：无名-Round28-原生持久化-APK"
             echo "- 若失败，请下载诊断 Artifact：WumingLocalAI-build-logs（30天有效）"
           } >> "$GITHUB_STEP_SUMMARY"
