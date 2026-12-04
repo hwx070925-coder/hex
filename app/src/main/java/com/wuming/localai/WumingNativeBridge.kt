@@ -132,12 +132,18 @@ class WumingNativeBridge(
             }
         }
         runCatching {
-            profileDiagPrefs.edit()
-                .putString("last_operation", operation)
-                .putString("last_result", result)
-                .putString("last_error", error.take(500))
-                .putLong("last_operation_at", profileStoreLastOperationAt)
-                .commit()
+            val edit = profileDiagPrefs.edit()
+            if (operation == "read") {
+                edit.putString("last_read_result", result)
+                    .putString("last_read_error", error.take(500))
+                    .putLong("last_read_at", profileStoreLastOperationAt)
+            } else {
+                edit.putString("last_operation", operation)
+                    .putString("last_result", result)
+                    .putString("last_error", error.take(500))
+                    .putLong("last_operation_at", profileStoreLastOperationAt)
+            }
+            edit.commit()
         }
     }
 
