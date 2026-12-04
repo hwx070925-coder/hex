@@ -116,6 +116,88 @@ class WumingNativeBridge(
         }
     }
 
+    // Dedicated native persistence for semantic-memory vectors and probe metadata.
+    private fun memVecStoreFolder(): File =
+        File(activity.filesDir, "native_store").apply { if (!exists()) mkdirs() }
+
+    private fun memVecStoreFile(name: String): File {
+        require(name == "mem_vecs.json" || name == "mem_vec_probe.json") { "向量存储文件名无效" }
+        return File(memVecStoreFolder(), name)
+    }
+
+    private fun readMemVecJson(name: String, maxBytes: Long): String {
+        if (closing) return "__WUMING_MEM_VEC_CLOSING__"
+        return try {
+            val file = memVecStoreFile(name)
+            if (!file.exists()) return "__WUMING_MEM_VEC_MISSING__"
+            if (!file.isFile || file.length() > maxBytes) throw IllegalStateException("向量存储文件无效或超过限制")
+            val raw = file.readText(Charsets.UTF_8)
+            JSONObject(raw)
+            raw
+        } catch (e: Exception) {
+            "__WUMING_MEM_VEC_ERROR__:" + (e.message ?: e.javaClass.simpleName).take(300)
+        }
+    }
+
+    private fun writeMemVecJson(name: String, raw: String, maxBytes: Int): Boolean {
+        if (closing) return false
+        return try {
+            val bytes = raw.toByteArray(Charsets.UTF_8)
+            if (bytes.isEmpty() || bytes.size > maxBytes) return false
+            JSONObject(raw)
+            val target = memVecStoreFile(name)
+            val partial = File(target.parentFile, target.name + ".partial")
+            java.io.FileOutputStream(partial).use { stream ->
+                stream.write(bytes)
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    partial.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: Exception) {
+                java.nio.file.Files.move(
+                    partial.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            target.isFile && target.length() == bytes.size.toLong() &&
+                target.readText(Charsets.UTF_8) == raw
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun getMemVecStore(): String = readMemVecJson("mem_vecs.json", 64L * 1024L * 1024L)
+
+    @JavascriptInterface
+    fun saveMemVecStore(raw: String): Boolean =
+        writeMemVecJson("mem_vecs.json", raw, 64 * 1024 * 1024)
+
+    @JavascriptInterface
+    fun getMemVecProbe(): String = readMemVecJson("mem_vec_probe.json", 1024L * 1024L)
+
+    @JavascriptInterface
+    fun saveMemVecProbe(raw: String): Boolean =
+        writeMemVecJson("mem_vec_probe.json", raw, 1024 * 1024)
+
+    @JavascriptInterface
+    fun clearMemVecStore(): Boolean {
+        if (closing) return false
+        return try {
+            val vectors = memVecStoreFile("mem_vecs.json")
+            val probe = memVecStoreFile("mem_vec_probe.json")
+            val vectorsOk = !vectors.exists() || vectors.delete()
+            val probeOk = !probe.exists() || probe.delete()
+            vectorsOk && probeOk
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @JavascriptInterface
     fun requestBackupImport() {
         if (closing) return
