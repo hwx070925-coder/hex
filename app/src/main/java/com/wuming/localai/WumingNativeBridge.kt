@@ -47,6 +47,73 @@ class WumingNativeBridge(
 
     private val backupExportBuffers = ConcurrentHashMap<String, StringBuilder>()
 
+    // Durable mirror for WebView localStorage. Files live in app-private storage and
+    // are atomically replaced; this preserves the synchronous Storage API expected by
+    // the existing HTML application while removing WebView storage as the only copy.
+    private fun webStorageFolder(): File = File(activity.filesDir, "web_storage").apply { mkdirs() }
+
+    private fun webStorageFile(key: String): File {
+        require(key.isNotBlank() && key.length <= 512) { "存储键无效" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { b -> "%02x".format(b) }
+        return File(webStorageFolder(), "$digest.dat")
+    }
+
+    @JavascriptInterface
+    fun getPersistentWebValue(key: String): String {
+        if (closing) return "__WUMING_NATIVE_STORAGE_CLOSING__"
+        return try {
+            val file = webStorageFile(key)
+            if (!file.exists()) "__WUMING_NATIVE_STORAGE_MISSING__"
+            else {
+                if (!file.isFile || file.length() > 32L * 1024L * 1024L)
+                    throw IllegalStateException("原生存储文件无效或超过 32 MB")
+                file.readText(Charsets.UTF_8)
+            }
+        } catch (e: Exception) {
+            "__WUMING_NATIVE_STORAGE_ERROR__:" + (e.message ?: e.javaClass.simpleName).take(300)
+        }
+    }
+
+    @JavascriptInterface
+    fun setPersistentWebValue(key: String, raw: String): Boolean {
+        if (closing || raw.length > 32 * 1024 * 1024) return false
+        return try {
+            val target = webStorageFile(key)
+            val temp = File(target.parentFile, target.name + ".tmp")
+            java.io.FileOutputStream(temp).use { stream ->
+                stream.write(raw.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: Exception) {
+                java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+            target.isFile && target.length() == raw.toByteArray(Charsets.UTF_8).size.toLong() &&
+                target.readText(Charsets.UTF_8) == raw
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun removePersistentWebValue(key: String): Boolean {
+        if (closing) return false
+        return try {
+            val file = webStorageFile(key)
+            !file.exists() || file.delete()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     @JavascriptInterface
     fun requestBackupImport() {
         if (closing) return
