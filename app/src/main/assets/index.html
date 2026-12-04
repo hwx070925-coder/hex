@@ -1003,7 +1003,20 @@ function commitStorageWrites(writes){
   for(const [key] of writes){try{before[key]=localStorage.getItem(key);}catch(e){snapshotOk=false;}}
   if(!snapshotOk){Store._fail('本地数据事务无法读取原始状态，已取消写入以避免错误回滚',new Error('localStorage snapshot failed'));return false;}
   for(const [key,value] of writes){
-    if(Store.write(key,value)) continue;
+    let writeOk=Store.write(key,value);
+    // Multi-key transactions (including imports and embedding resets) must also commit
+    // vector payloads to their dedicated native files, not only the generic WebView mirror.
+    if(writeOk && key==='无名_memory_vec_v1' && window.WumingNativeAI &&
+       typeof window.WumingNativeAI.saveMemVecStore==='function'){
+      try{writeOk=window.WumingNativeAI.saveMemVecStore(JSON.stringify(_asObject(value)))===true;}
+      catch(e){writeOk=false;console.error('Native vector transaction commit failed',e);}
+    }
+    if(writeOk && key==='无名_memory_vec_probe_v1' && window.WumingNativeAI &&
+       typeof window.WumingNativeAI.saveMemVecProbe==='function'){
+      try{writeOk=window.WumingNativeAI.saveMemVecProbe(JSON.stringify(_asObject(value)))===true;}
+      catch(e){writeOk=false;console.error('Native vector probe transaction commit failed',e);}
+    }
+    if(writeOk) continue;
     let rollbackOk=true;
     for(const key2 of Object.keys(before)){
       try{
@@ -1135,8 +1148,7 @@ function saveEmbConfigStore(cfg){
   // 向量是可重建缓存。先释放可能占满 LocalStorage 的旧缓存，再保存小体积配置。
   if(_vecSaveTimer){clearTimeout(_vecSaveTimer);_vecSaveTimer=null;}
   memVecs={}; vecProbe={}; _memoryDataEpoch++;
-  try{localStorage.removeItem(MEM_VEC_STORE);localStorage.removeItem(MEM_VEC_PROBE);}
-  catch(e){Store._fail('清理旧向量缓存失败，未更改接口配置',e);return false;}
+  if(!nativeMemVecClear()){Store._fail('清理旧向量缓存失败，未更改接口配置',new Error('native vector clear failed'));return false;}
   if(!commitStorageWrites([[EMB_CONFIG_KEY,next],[MEM_VEC_PROBE,{}]])) return false;
   embConfig=next;
   return true;
@@ -1240,7 +1252,7 @@ async function ensureVecReady(silent){
   }
   if(epoch!==_memoryDataEpoch) return false;
   vecProbe={ ready:false, failed:true, url:'', model:'', at:Date.now() };
-  Store.write(MEM_VEC_PROBE, vecProbe);
+  nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, vecProbe);
   return false;
 }
 function vecEnabled(){ return !!(vecProbe.ready && vecProbe.url && vecProbe.model); }
@@ -1310,7 +1322,7 @@ async function backfillMemVecs(sid, limit){
     }
     await new Promise(function(r){ setTimeout(r, 60); });
   }
-  if(n&&epoch===_memoryDataEpoch){ Store.write(MEM_VEC_STORE, memVecs); }
+  if(n&&epoch===_memoryDataEpoch){ nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs); }
   return epoch===_memoryDataEpoch?n:0;
 }
 function vecStatusText(){
