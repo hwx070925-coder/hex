@@ -1168,8 +1168,17 @@ function resetVectorCacheForEmbeddingChange(){
 }
 let _vecSaveTimer=null;
 function scheduleVecSave(){
+  // APK: commit the authoritative vector file immediately so a process kill during
+  // the debounce window cannot discard the latest embedding. Browser mode keeps debounce.
+  if(nativeMemVecBridgeAvailable()){
+    if(!nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs))
+      Store._fail('记忆向量未能写入 Android 原生存储',new Error('native vector save failed'));
+  }
   if(_vecSaveTimer) return;
-  _vecSaveTimer=setTimeout(function(){ _vecSaveTimer=null; nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs); }, 800);
+  _vecSaveTimer=setTimeout(function(){
+    _vecSaveTimer=null;
+    if(!nativeMemVecBridgeAvailable()) Store.write(MEM_VEC_STORE, memVecs);
+  }, 800);
 }
 function _embBaseUrl(){
   // 优先独立向量接口，其次聊天接口
