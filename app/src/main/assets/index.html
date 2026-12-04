@@ -1901,6 +1901,8 @@ function lockAIProfileStorage(reason){
   const nativeSaved=nativeAIProfileStoreRead();
   let profilesRaw=null, activeRaw=null, legacyRaw=null, saved=[];
   let storageSafe=true;
+  let startupParsedProfileCount=-1;
+  let startupAcceptedProfileCount=-1;
 
   // APK：原生档案是主数据源。原生读取异常时只尝试从浏览器备份恢复显示，不允许自动写回。
   if(nativeSaved.available && nativeSaved.hasData && nativeSaved.readOk){
@@ -1921,6 +1923,7 @@ function lockAIProfileStorage(reason){
     if(profilesRaw!==null && profilesRaw!==''){
       saved=JSON.parse(profilesRaw);
       if(!Array.isArray(saved)) throw new Error('模型档案数据不是数组');
+      startupParsedProfileCount=saved.length;
     }
   }catch(e){
     storageSafe=false;
@@ -1944,6 +1947,7 @@ function lockAIProfileStorage(reason){
       return Object.assign({},p,{id,name:String(p.name||'未命名模型').slice(0,80),provider,baseUrl:/^https?:\/\//i.test(base)?base.slice(0,2048):'',model:String(p.model||'').slice(0,256),apiKey:String(p.apiKey||''),stream:p.stream!==false,contextLimit:Math.min(200,Math.max(4,Math.round(Number(p.contextLimit)||24))),groupSpeakLimit:Math.min(99,Math.max(1,Math.round(Number(p.groupSpeakLimit)||3)))});
     });
   }
+  startupAcceptedProfileCount=aiProfiles.length;
   activeProfileId=activeRaw||'';
 
   // 旧版单体配置只在新档案键不存在/为空且读取状态可信时迁移。
@@ -1992,6 +1996,20 @@ function lockAIProfileStorage(reason){
     Store._fail('模型配置读取或保存状态异常：已暂停自动写入，避免覆盖原有档案',new Error(aiProfileStorageLockReason));
   }
   syncActiveConfig();
+  window.__WUMING_AI_STARTUP_DIAG={
+    nativeAvailable:!!nativeSaved.available,
+    nativeReadOk:!!nativeSaved.readOk,
+    nativeHasData:!!nativeSaved.hasData,
+    nativeProfileCount:nativeSaved.hasData&&nativeSaved.data&&Array.isArray(nativeSaved.data.profiles)?nativeSaved.data.profiles.length:-1,
+    parsedProfileCount:startupParsedProfileCount,
+    acceptedProfileCount:startupAcceptedProfileCount,
+    pageProfileCount:aiProfiles.length,
+    activeIdPresent:!!activeProfileId,
+    activeIdLength:String(activeProfileId||'').length,
+    activeProfileFound:!!activeProfile(),
+    storageWritable:!!aiProfileStorageWritable,
+    capturedAt:new Date().toISOString()
+  };
 })();
 
 function findProfile(id){ return aiProfiles.find(p=>p.id===id) || null; }
@@ -2341,6 +2359,12 @@ function renderAIProfileStorageDiagnostic(){
   status.push('保存核对：'+(diag.readbackVerified===true?'成功':(diag.saveCommitted===false?'失败/未确认':'尚无成功保存记录')));
   status.push('当前页面档案：'+aiProfiles.length+' 个');
   status.push('写入状态：'+(aiProfileStorageWritable?'允许':'已锁定保护'));
+  const startup=window.__WUMING_AI_STARTUP_DIAG||{};
+  if(startup.nativeProfileCount!==undefined) status.push('启动原生档案数：'+startup.nativeProfileCount);
+  if(startup.parsedProfileCount!==undefined) status.push('启动解析档案数：'+startup.parsedProfileCount);
+  if(startup.acceptedProfileCount!==undefined) status.push('启动接纳档案数：'+startup.acceptedProfileCount);
+  if(startup.pageProfileCount!==undefined) status.push('启动页面档案数：'+startup.pageProfileCount);
+  if(startup.activeProfileFound!==undefined) status.push('当前模型匹配：'+(startup.activeProfileFound?'是':'否')+'；ID长度：'+startup.activeIdLength);
   if(nativeDiag.lastOperation) status.push('上次非读取操作：'+nativeDiag.lastOperation+' / '+nativeDiag.lastResult);
   if(nativeDiag.lastSaveResult) status.push('持久化保存结果：'+nativeDiag.lastSaveResult);
   if(nativeDiag.lastSaveProfileCount>=0) status.push('保存时档案数：'+nativeDiag.lastSaveProfileCount);
@@ -2363,7 +2387,7 @@ function renderAIProfileStorageDiagnostic(){
   title.textContent='模型档案存储诊断';
   title.style.cssText='display:block;color:#eee6ff;margin-bottom:4px;font-size:13px;';
   const body=document.createElement('div');
-  body.textContent=status.join('\\n');
+  body.textContent=status.join('\n');
   box.appendChild(title);box.appendChild(body);
   if(diag.error||!bridge||!native.readOk||!aiProfileStorageWritable){
     const detail=document.createElement('div');
