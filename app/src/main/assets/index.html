@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#080808">
 <title>无名</title>
+<script>
+// HTML 交付版本标记；不代表 Android APK 已完成构建。
+window.WUMING_BUILD_INFO = Object.freeze({ round: 28, version: '0.28.0-preview', versionCode: 28 });
+</script>
 <!-- ===== PWA 支持 ===== -->
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#080808">
@@ -890,74 +894,6 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
 <script>
 
-/* ---- Android 原生持久化镜像：保留同步 localStorage API，关键数据同时写入 App 私有文件 ---- */
-(function installNativeStorageMirror(){
-  var bridge=window.WumingNativeAI;
-  if(!bridge || typeof bridge.getPersistentWebValue!=='function' ||
-     typeof bridge.setPersistentWebValue!=='function' ||
-     typeof bridge.removePersistentWebValue!=='function') return;
-  try{
-    var proto=window.Storage&&window.Storage.prototype;
-    if(!proto || proto.__wumingNativeMirrorInstalled) return;
-    var get=proto.getItem, set=proto.setItem, remove=proto.removeItem;
-    Object.defineProperty(proto,'__wumingNativeMirrorInstalled',{value:true,configurable:false});
-    proto.getItem=function(key){
-      if(this!==window.localStorage) return get.call(this,key);
-      if(window.__wumingNativeStorageFault) throw new Error('Android 原生存储处于保护状态：'+window.__wumingNativeStorageFault);
-      var name=String(key);
-      var raw=bridge.getPersistentWebValue(name);
-      if(raw==='__WUMING_NATIVE_STORAGE_MISSING__'){
-        var legacy=get.call(this,name);
-        if(legacy!==null){
-          if(!bridge.setPersistentWebValue(name,legacy)){
-            window.__wumingNativeStorageFault='旧数据迁移失败：'+name;
-            console.error('无名：旧网页数据迁移到 Android 私有存储失败：',name);
-          }
-        }
-        return legacy;
-      }
-      if(raw==='__WUMING_NATIVE_STORAGE_CLOSING__')
-        throw new Error('Android 原生存储正在关闭，拒绝返回空数据');
-      if(typeof raw==='string' && raw.indexOf('__WUMING_NATIVE_STORAGE_ERROR__:')===0){
-        window.__wumingNativeStorageFault=raw.slice('__WUMING_NATIVE_STORAGE_ERROR__:'.length);
-        throw new Error(window.__wumingNativeStorageFault);
-      }
-      // Rehydrate WebView's view when Android has the authoritative copy. This keeps
-      // Storage.length/key() and legacy code coherent without making WebView the source of truth.
-      try{if(get.call(this,name)!==raw) set.call(this,name,raw);}catch(_){/* native copy remains authoritative */}
-      return raw;
-    };
-    proto.setItem=function(key,value){
-      if(this!==window.localStorage) return set.call(this,key,value);
-      if(window.__wumingNativeStorageFault) throw new Error('Android 原生存储处于保护状态：'+window.__wumingNativeStorageFault);
-      var name=String(key), raw=String(value);
-      if(!bridge.setPersistentWebValue(name,raw)){
-        window.__wumingNativeStorageFault='写入失败：'+name;
-        throw new Error('Android 私有存储写入失败，已阻止本次数据覆盖：'+name);
-      }
-      return set.call(this,name,raw);
-    };
-    proto.removeItem=function(key){
-      if(this!==window.localStorage) return remove.call(this,key);
-      if(window.__wumingNativeStorageFault) throw new Error('Android 原生存储处于保护状态：'+window.__wumingNativeStorageFault);
-      var name=String(key);
-      if(!bridge.removePersistentWebValue(name)){
-        window.__wumingNativeStorageFault='删除失败：'+name;
-        throw new Error('Android 私有存储删除失败，已阻止本次数据删除：'+name);
-      }
-      try{return remove.call(this,name);}
-      catch(err){
-        window.__wumingNativeStorageFault='网页存储删除未完成：'+name;
-        throw err;
-      }
-    };
-    window.__wumingNativeStorageMirror=true;
-  }catch(err){
-    console.error('无名：Android 原生存储适配安装失败',err);
-    window.__wumingNativeStorageMirror=false;
-  }
-})();
-
 /* ---- 存储层：localStorage 读写统一容错，坏数据/隐私模式/配额超限都不再让整个脚本崩溃 ---- */
 const Store = {
   _mem: {},
@@ -1065,7 +1001,8 @@ const MEM_KEEP_AFTER_ARCHIVE=18; // 归档后活跃区保留最新多少条
 const MEM_DIGEST_MAX=800;
 
 /* ========== 大肥鱼式 语义记忆检索（向量版：自动探测，接口不支持则自动退回字面匹配） ==========
-   探测：优先用独立向量接口(embConfig)，未配则复用聊天 AI 配置；依次试 /embeddings、/api/embeddings 与常见 embedding 模型名；        成功一次即把「地址+模型名」存本地，之后一律走语义检索，用户零配置。
+   探测：优先用独立向量接口(embConfig)，未配则复用聊天 AI 配置；依次试 /embeddings、/api/embeddings 与常见 embedding 模型名；
+        成功一次即把「地址+模型名」存本地，之后一律走语义检索，用户零配置。
    存储：记忆向量随记忆存本地 memVecs，不上传第三方，仅在写入或补算时请求一次。
    检索：提问向量与记忆向量取余弦相似度，与字面匹配取较高值，再参与 相关度0.6+重要度0.25+时效0.15 打分。 */
 const MEM_VEC_STORE='无名_memory_vec_v1';
@@ -1868,10 +1805,43 @@ let aiConfig = Object.assign({}, AI_DEFAULT);
 
 /* Android APK 专用：AI 模型档案优先写入应用私有 SharedPreferences。
    纯 HTML/浏览器没有此桥接时，继续使用原 localStorage。 */
+function nativeAIProfileBridgeStatus(){
+  const bridge=window.WumingNativeAI;
+  return {
+    objectPresent:!!bridge,
+    readMethod:!!bridge&&typeof bridge.getAIProfileStore==='function',
+    saveMethod:!!bridge&&typeof bridge.saveAIProfileStore==='function',
+    diagnosticMethod:!!bridge&&typeof bridge.getAIProfileStoreDiagnostic==='function',
+    inferenceMethod:!!bridge&&typeof bridge.postMessage==='function'
+  };
+}
 function nativeAIProfileStoreAvailable(){
-  return !!(window.WumingNativeAI &&
-    typeof window.WumingNativeAI.getAIProfileStore === 'function' &&
-    typeof window.WumingNativeAI.saveAIProfileStore === 'function');
+  const b=nativeAIProfileBridgeStatus();
+  return b.objectPresent&&b.readMethod&&b.saveMethod;
+}
+function aiProfileRuntimeDiagnostic(){
+  const bridge=nativeAIProfileBridgeStatus();
+  let localStorageReadWrite=false, localStorageError='';
+  try{
+    const key='__wuming_profile_storage_probe__';
+    const value='probe_'+Date.now();
+    localStorage.setItem(key,value);
+    localStorageReadWrite=localStorage.getItem(key)===value;
+    localStorage.removeItem(key);
+  }catch(e){
+    localStorageError=String(e&&e.message||e);
+    try{localStorage.removeItem('__wuming_profile_storage_probe__');}catch(_e){}
+  }
+  return {
+    protocol:String(location.protocol||''), host:String(location.host||''), origin:String(location.origin||''),
+    androidUserAgent:/Android/i.test(navigator.userAgent||''),
+    filePage:location.protocol==='file:',
+    nativeBridge:bridge,
+    webToAppNativeBridge:!!window.NativeBridge,
+    webToAppExtensionBridge:!!window.WtaExtBridge,
+    localStorageReadWrite:localStorageReadWrite,
+    localStorageError:localStorageError
+  };
 }
 function nativeAIProfileStoreRead(){
   if(!nativeAIProfileStoreAvailable()) return {available:false,readOk:true,hasData:false,data:null};
@@ -1966,21 +1936,61 @@ function lockAIProfileStorage(reason){
 }
 
 (function initAIProfiles(){
-  let startupStage='begin';
-  try {
-  startupStage='native-read';
+  window.__WUMING_AI_PROFILE_RUNTIME_DIAG=aiProfileRuntimeDiagnostic();
+  const startupDiag={
+    stage:'开始初始化', bridgeAvailable:false, nativeReadOk:null, nativeHasData:false,
+    nativeRawLength:0, nativeProfileCount:0, parsedProfileCount:0,
+    acceptedProfileCount:0, pageProfileCount:0, activeIdPresent:false,
+    activeIdMatchedBeforeFallback:false, activeIdMatched:false, storageSafe:true, initError:'', checkedAt:new Date().toISOString()
+  };
+  window.__WUMING_AI_PROFILE_STARTUP_DIAG=startupDiag;
   const nativeSaved=nativeAIProfileStoreRead();
-  startupStage='read-source';
+  startupDiag.bridgeAvailable=!!nativeSaved.available;
+  startupDiag.nativeReadOk=!!nativeSaved.readOk;
+  startupDiag.nativeHasData=!!nativeSaved.hasData;
+  startupDiag.nativeRawLength=(nativeSaved.hasData?(()=>{try{return JSON.stringify(nativeSaved.data).length}catch(e){return 0}})():0);
+  startupDiag.nativeProfileCount=(nativeSaved.hasData&&Array.isArray(nativeSaved.data.profiles))?nativeSaved.data.profiles.length:0;
+  startupDiag.stage='已读取存储';
   let profilesRaw=null, activeRaw=null, legacyRaw=null, saved=[];
   let storageSafe=true;
-  let startupParsedProfileCount=-1;
-  let startupAcceptedProfileCount=-1;
 
-  // APK：原生档案是主数据源。原生读取异常时只尝试从浏览器备份恢复显示，不允许自动写回。
+  // APK：原生档案是主数据源。若原生存储可读但档案数组为空，
+  // 先检查浏览器备份是否仍有档案，避免空原生库遮蔽可恢复的数据。
   if(nativeSaved.available && nativeSaved.hasData && nativeSaved.readOk){
     profilesRaw=JSON.stringify(nativeSaved.data.profiles);
     activeRaw=nativeSaved.data.activeProfileId;
+    startupDiag.profileSource='Android 原生存储';
+    if(nativeSaved.data.profiles.length===0){
+      let backupProfilesRaw=null, backupActiveRaw=null;
+      try{
+        backupProfilesRaw=localStorage.getItem(AI_PROFILES_KEY);
+        backupActiveRaw=localStorage.getItem(AI_ACTIVE_KEY);
+      }catch(e){
+        storageSafe=false;
+        startupDiag.backupReadError=String(e&&e.message||e);
+        lockAIProfileStorage('原生档案为空，且浏览器备份无法读取；已暂停自动写入');
+      }
+      if(typeof backupProfilesRaw==='string' && backupProfilesRaw.trim()){
+        try{
+          const backupParsed=JSON.parse(backupProfilesRaw);
+          if(Array.isArray(backupParsed) && backupParsed.length>0){
+            profilesRaw=backupProfilesRaw;
+            if(typeof backupActiveRaw==='string' && backupActiveRaw) activeRaw=backupActiveRaw;
+            startupDiag.profileSource='浏览器备份（原生档案为空时恢复）';
+            startupDiag.recoveredFromBrowserBackup=true;
+            startupDiag.backupProfileCount=backupParsed.length;
+          }else if(!Array.isArray(backupParsed)){
+            throw new Error('浏览器备份不是档案数组');
+          }
+        }catch(e){
+          storageSafe=false;
+          startupDiag.backupReadError=String(e&&e.message||e);
+          lockAIProfileStorage('原生档案为空，但浏览器备份解析失败；已暂停自动写入');
+        }
+      }
+    }
   }else{
+    startupDiag.profileSource=nativeSaved.available?'浏览器备份（原生读取异常/无有效数据）':'浏览器本地存储';
     try{ profilesRaw=localStorage.getItem(AI_PROFILES_KEY); }
     catch(e){ storageSafe=false; console.error('浏览器模型档案备份读取失败',e); }
     try{ activeRaw=localStorage.getItem(AI_ACTIVE_KEY); }
@@ -1991,14 +2001,17 @@ function lockAIProfileStorage(reason){
     lockAIProfileStorage('Android 原生模型档案读取失败或数据损坏；已暂停自动写入');
   }
 
-  startupStage='parse-profiles';
+  startupDiag.profilesRawLength=(typeof profilesRaw==='string'?profilesRaw.length:0);
   try{
     if(profilesRaw!==null && profilesRaw!==''){
       saved=JSON.parse(profilesRaw);
       if(!Array.isArray(saved)) throw new Error('模型档案数据不是数组');
-      startupParsedProfileCount=saved.length;
     }
+    startupDiag.parsedProfileCount=Array.isArray(saved)?saved.length:0;
+    startupDiag.stage='JSON解析完成';
   }catch(e){
+    startupDiag.initError=String(e&&e.message||e);
+    startupDiag.stage='JSON解析失败';
     storageSafe=false;
     lockAIProfileStorage('模型档案解析失败；原始数据已保留，自动写入已暂停');
     console.error('AI profile parse failed:',e);
@@ -2011,18 +2024,22 @@ function lockAIProfileStorage(reason){
     catch(e){ storageSafe=false; lockAIProfileStorage('旧版模型配置读取失败；已暂停迁移'); }
   }
 
-  startupStage='normalize-profiles';
   if(Array.isArray(saved)){
     const used=new Set();
-    aiProfiles=saved.filter(p=>p&&typeof p==='object'&&!Array.isArray(p)).map(p=>{
+    const accepted=saved.filter(p=>p&&typeof p==='object'&&!Array.isArray(p));
+    startupDiag.acceptedProfileCount=accepted.length;
+    aiProfiles=accepted.map(p=>{
       const id=typeof p.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(p.id)&&!used.has(p.id)?p.id:genUid();used.add(id);
-      const provider=typeof p.provider==='string'&&AI_PRESETS[p.provider]?p.provider:'custom';
+      const provider=typeof p.provider==='string'&&PROVIDER_PRESETS[p.provider]?p.provider:'custom';
       const base=String(p.baseUrl||'').trim();
       return Object.assign({},p,{id,name:String(p.name||'未命名模型').slice(0,80),provider,baseUrl:/^https?:\/\//i.test(base)?base.slice(0,2048):'',model:String(p.model||'').slice(0,256),apiKey:String(p.apiKey||''),stream:p.stream!==false,contextLimit:Math.min(200,Math.max(4,Math.round(Number(p.contextLimit)||24))),groupSpeakLimit:Math.min(99,Math.max(1,Math.round(Number(p.groupSpeakLimit)||3)))});
     });
   }
-  startupAcceptedProfileCount=aiProfiles.length;
   activeProfileId=activeRaw||'';
+  startupDiag.activeIdPresent=!!activeProfileId;
+  startupDiag.activeIdMatchedBeforeFallback=!!findProfile(activeProfileId);
+  startupDiag.activeIdMatched=startupDiag.activeIdMatchedBeforeFallback;
+  startupDiag.stage='档案规范化完成';
 
   // 旧版单体配置只在新档案键不存在/为空且读取状态可信时迁移。
   if(storageSafe && !aiProfiles.length && !(nativeSaved.available && nativeSaved.hasData) && legacyRaw){
@@ -2035,8 +2052,11 @@ function lockAIProfileStorage(reason){
     }catch(e){ storageSafe=false; lockAIProfileStorage('旧版模型配置解析失败；已暂停自动迁移'); console.error(e); }
   }
   if(!findProfile(activeProfileId)&&aiProfiles.length) activeProfileId=aiProfiles[0].id;
+  startupDiag.activeIdMatched=!!findProfile(activeProfileId);
+  startupDiag.pageProfileCount=aiProfiles.length;
+  startupDiag.storageSafe=storageSafe;
+  startupDiag.stage='启动恢复完成，准备同步存储';
 
-  startupStage='persist-normalized-startup-state';
   if(storageSafe){
     if(nativeSaved.available){
       // 空库且没有旧档案可迁移时，不在启动阶段写入空数组；避免初始化过程误覆盖可恢复的数据。
@@ -2070,45 +2090,20 @@ function lockAIProfileStorage(reason){
   if(!aiProfileStorageWritable){
     Store._fail('模型配置读取或保存状态异常：已暂停自动写入，避免覆盖原有档案',new Error(aiProfileStorageLockReason));
   }
-  startupStage='sync-active-config';
   syncActiveConfig();
-  startupStage='startup-diagnostic';
-  window.__WUMING_AI_STARTUP_DIAG={
-    nativeAvailable:!!nativeSaved.available,
-    nativeReadOk:!!nativeSaved.readOk,
-    nativeHasData:!!nativeSaved.hasData,
-    nativeProfileCount:nativeSaved.hasData&&nativeSaved.data&&Array.isArray(nativeSaved.data.profiles)?nativeSaved.data.profiles.length:-1,
-    parsedProfileCount:startupParsedProfileCount,
-    acceptedProfileCount:startupAcceptedProfileCount,
-    pageProfileCount:aiProfiles.length,
-    activeIdPresent:!!activeProfileId,
-    activeIdLength:String(activeProfileId||'').length,
-    activeProfileFound:!!activeProfile(),
-    storageWritable:!!aiProfileStorageWritable,
-    capturedAt:new Date().toISOString()
-  };
-  } catch(startupError) {
-    const message=String(startupError && (startupError.stack || startupError.message) || startupError);
-    console.error('AI profile startup initialization failed at '+startupStage, startupError);
-    lockAIProfileStorage('启动初始化异常（'+startupStage+'）；已暂停自动写入，原生档案保留');
-    let nativeNow=null;
-    try { nativeNow=nativeAIProfileStoreRead(); } catch(_) {}
-    window.__WUMING_AI_STARTUP_DIAG={
-      failed:true, stage:startupStage, error:message.slice(0,1600),
-      nativeAvailable:!!(nativeNow&&nativeNow.available),
-      nativeReadOk:!!(nativeNow&&nativeNow.readOk),
-      nativeHasData:!!(nativeNow&&nativeNow.hasData),
-      nativeProfileCount:nativeNow&&nativeNow.hasData&&nativeNow.data&&Array.isArray(nativeNow.data.profiles)?nativeNow.data.profiles.length:-1,
-      pageProfileCount:Array.isArray(aiProfiles)?aiProfiles.length:-1,
-      storageWritable:false, capturedAt:new Date().toISOString()
-    };
-    try { Store._fail('模型档案启动初始化异常，已暂停写入保护原档案：'+startupStage, startupError); } catch(_) {}
-  }
+  startupDiag.pageProfileCount=aiProfiles.length;
+  startupDiag.activeIdMatched=!!findProfile(activeProfileId);
+  startupDiag.storageSafe=storageSafe;
+  startupDiag.stage='初始化结束';
+  startupDiag.writable=aiProfileStorageWritable;
+  startupDiag.lockReason=aiProfileStorageLockReason||'';
+  startupDiag.checkedAt=new Date().toISOString();
 })();
 
 function findProfile(id){ return aiProfiles.find(p=>p.id===id) || null; }
 function activeProfile(){ return findProfile(activeProfileId); }
-function syncActiveConfig(){  const p = activeProfile();
+function syncActiveConfig(){
+  const p = activeProfile();
   aiConfig = p ? {
     baseUrl: p.baseUrl || '',
     model: p.model || '',
@@ -2126,11 +2121,17 @@ function resolveImportedActiveProfile(profiles,hasProfileData,requestedId,curren
 function persistProfiles(){
   if(isWumingAndroidApp() && !nativeAIProfileStoreAvailable()){
     aiProfileStorageWritable = false;
+    const runtime=aiProfileRuntimeDiagnostic();
+    window.__WUMING_AI_PROFILE_RUNTIME_DIAG=runtime;
+    const b=runtime.nativeBridge;
+    const bridgeReason=!b.objectPresent?'页面中不存在 window.WumingNativeAI':
+      (!b.readMethod?'缺少 getAIProfileStore()':(!b.saveMethod?'缺少 saveAIProfileStore()':'原生档案桥接状态未知'));
     window.__WUMING_AI_PROFILE_DIAG = {
       bridgeAvailable:false,
       saveCommitted:false,
       readbackVerified:false,
-      error:'Android App 原生存储桥接不可用，已阻止浏览器存储假保存'
+      runtime:runtime,
+      error:'检测到 Android file:// 页面，但原生档案桥接不可用（'+bridgeReason+'）；已阻止浏览器存储假保存'
     };
     console.error('Android App 原生模型档案存储桥接不可用，已阻止保存');
     return false;
@@ -2155,7 +2156,18 @@ function persistProfiles(){
   const old={}; let snapshotOk=true;
   writes.forEach(([k])=>{try{old[k]=localStorage.getItem(k);}catch(e){snapshotOk=false;}});
   if(!snapshotOk){ lockAIProfileStorage('无法读取模型档案原始存储状态'); Store._fail('模型配置无法读取原始存储状态，已取消保存以保护数据',new Error('profile snapshot failed'));return false; }
-  try{ for(const [k,v] of writes)localStorage.setItem(k,v); return true; }
+  try{
+    for(const [k,v] of writes)localStorage.setItem(k,v);
+    for(const [k,v] of writes){
+      if(localStorage.getItem(k)!==v) throw new Error('localStorage 写入后读回不一致：'+k);
+    }
+    window.__WUMING_AI_PROFILE_DIAG={
+      bridgeAvailable:false,saveCommitted:true,readbackVerified:true,
+      storageType:'localStorage',profileCount:aiProfiles.length,
+      runtime:aiProfileRuntimeDiagnostic(),checkedAt:new Date().toISOString()
+    };
+    return true;
+  }
   catch(err){
     let rollbackOk=true;
     writes.forEach(([k])=>{try{if(old[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[k]);if(localStorage.getItem(k)!==old[k])rollbackOk=false;}catch(e){rollbackOk=false;console.error('AI profile rollback failed:',k,e);}});
@@ -2444,37 +2456,60 @@ function renderAIProfileStorageDiagnostic(){
   const diag=window.__WUMING_AI_PROFILE_DIAG||{};
   const bridge=nativeAIProfileStoreAvailable();
   const native=nativeAIProfileStoreRead();
-  const nativeDiag=nativeAIProfileStoreDiagnostic()||diag.native||{};
+  // 保存失败时优先展示保存瞬间捕获的原生诊断；本函数随后执行的读取会更新
+  // Android 侧“最近操作”，不能让这次读取把真正的保存错误覆盖掉。
+  const liveNativeDiag=nativeAIProfileStoreDiagnostic()||{};
+  const nativeDiag=(diag.saveCommitted===false && diag.native)?diag.native:(Object.keys(liveNativeDiag).length?liveNativeDiag:(diag.native||{}));
   const status=[];
-  status.push('运行环境：'+(isWumingAndroidApp()?'Android App':'浏览器/其他环境'));
+  const runtime=window.__WUMING_AI_PROFILE_RUNTIME_DIAG||aiProfileRuntimeDiagnostic();
+  const rb=runtime.nativeBridge||{};
+  const build=window.WUMING_BUILD_INFO||{};
+  status.push('HTML版本：Round'+(build.round||'?')+' / '+(build.version||'未知'));
+  status.push('运行环境：'+(isWumingAndroidApp()?'Android file:// 页面':(runtime.androidUserAgent?'Android WebView / HTTP(S)':'浏览器/其他环境')));
+  status.push('页面地址：'+(runtime.protocol||'')+'//'+(runtime.host||''));
+  status.push('WumingNativeAI对象：'+(rb.objectPresent?'存在':'不存在'));
+  status.push('档案读取接口：'+(rb.readMethod?'存在':'缺失')+'；写入接口：'+(rb.saveMethod?'存在':'缺失'));
+  status.push('原生推理接口：'+(rb.inferenceMethod?'存在':'缺失'));
+  status.push('WebToApp NativeBridge：'+(runtime.webToAppNativeBridge?'存在':'未检测到')+'；扩展桥：'+(runtime.webToAppExtensionBridge?'存在':'未检测到'));
+  status.push('localStorage 写入读回：'+(runtime.localStorageReadWrite?'通过':'失败'));
+  if(runtime.localStorageError) status.push('localStorage 错误：'+runtime.localStorageError);
   status.push('原生桥接：'+(bridge?'已连接':'未连接'));
   status.push('原生读取：'+(!bridge?'未执行':(native.readOk?'成功':'失败')));
   status.push('原生档案：'+(native.hasData?(native.data.profiles.length+' 个模型'):'空/尚无数据'));
   status.push('保存核对：'+(diag.readbackVerified===true?'成功':(diag.saveCommitted===false?'失败/未确认':'尚无成功保存记录')));
+  if(diag.saveCommitted===false){
+    status.push('失败时档案数量：'+(Number(diag.profileCount)||0));
+    if(diag.error) status.push('保存失败原因：'+String(diag.error));
+    if(diag.native&&diag.native.lastResult) status.push('保存返回状态：'+diag.native.lastResult);
+    if(diag.runtime&&diag.runtime.origin) status.push('失败时页面来源：'+diag.runtime.origin);
+  }
   status.push('当前页面档案：'+aiProfiles.length+' 个');
   status.push('写入状态：'+(aiProfileStorageWritable?'允许':'已锁定保护'));
-  const startup=window.__WUMING_AI_STARTUP_DIAG||{};
-  if(startup.failed) status.push('启动初始化异常：'+(startup.stage||'未知阶段'));
-  if(startup.error) status.push('启动错误详情：'+String(startup.error).slice(0,1200));
-  if(startup.nativeProfileCount!==undefined) status.push('启动原生档案数：'+startup.nativeProfileCount);
-  if(startup.parsedProfileCount!==undefined) status.push('启动解析档案数：'+startup.parsedProfileCount);
-  if(startup.acceptedProfileCount!==undefined) status.push('启动接纳档案数：'+startup.acceptedProfileCount);
-  if(startup.pageProfileCount!==undefined) status.push('启动页面档案数：'+startup.pageProfileCount);
-  if(startup.activeProfileFound!==undefined) status.push('当前模型匹配：'+(startup.activeProfileFound?'是':'否')+'；ID长度：'+startup.activeIdLength);
-  if(nativeDiag.lastOperation) status.push('上次非读取操作：'+nativeDiag.lastOperation+' / '+nativeDiag.lastResult);
-  if(nativeDiag.lastSaveResult) status.push('持久化保存结果：'+nativeDiag.lastSaveResult);
-  if(nativeDiag.lastSaveProfileCount>=0) status.push('保存时档案数：'+nativeDiag.lastSaveProfileCount);
-  if(nativeDiag.lastSaveBytes>=0) status.push('保存数据字节数：'+nativeDiag.lastSaveBytes);
-  if(nativeDiag.lastSaveAt) status.push('上次保存时间：'+new Date(nativeDiag.lastSaveAt).toLocaleString());
-  if(nativeDiag.lastSaveSha256) status.push('保存校验值：'+nativeDiag.lastSaveSha256);
-  if(typeof nativeDiag.storedProfileCount==='number') status.push('当前原生档案数：'+nativeDiag.storedProfileCount);
-  if(typeof nativeDiag.storedBytes==='number') status.push('当前原生存储字节数：'+nativeDiag.storedBytes);
-  if(nativeDiag.storedSha256) status.push('当前原生校验值：'+nativeDiag.storedSha256);
-  if(nativeDiag.dataFileExists!==undefined) status.push('原生存储文件：'+(nativeDiag.dataFileExists?'存在':'不存在')+'；'+nativeDiag.dataFileBytes+' 字节');
-  if(nativeDiag.dataFileModifiedAt) status.push('原生文件修改时间：'+new Date(nativeDiag.dataFileModifiedAt).toLocaleString());
-  if(nativeDiag.diagFileExists!==undefined) status.push('独立诊断文件：'+(nativeDiag.diagFileExists?'存在':'不存在')+'；'+nativeDiag.diagFileBytes+' 字节');
+  const startup=window.__WUMING_AI_PROFILE_STARTUP_DIAG||{};
+  if(startup.stage){
+    status.push('启动诊断阶段：'+startup.stage);
+    status.push('档案数据来源：'+(startup.profileSource||'未知'));
+    status.push('是否从浏览器备份恢复：'+(startup.recoveredFromBrowserBackup?'是':'否'));
+    if(typeof startup.backupProfileCount==='number') status.push('浏览器备份档案数：'+startup.backupProfileCount);
+    if(startup.backupReadError) status.push('浏览器备份读取异常：'+startup.backupReadError);
+    status.push('原生读取档案数：'+(Number(startup.nativeProfileCount)||0));
+    status.push('原生数据长度：'+(Number(startup.nativeRawLength)||0)+' 字符');
+    status.push('待解析数据长度：'+(Number(startup.profilesRawLength)||0)+' 字符');
+    status.push('JSON 解析档案数：'+(Number(startup.parsedProfileCount)||0));
+    status.push('有效对象档案数：'+(Number(startup.acceptedProfileCount)||0));
+    status.push('最终页面档案数：'+(Number(startup.pageProfileCount)||0));
+    status.push('启动时存在当前档案 ID：'+(startup.activeIdPresent?'是':'否'));
+    status.push('原始当前档案 ID 匹配：'+(startup.activeIdMatchedBeforeFallback?'是':'否'));
+    status.push('恢复后的当前档案 ID 匹配：'+(startup.activeIdMatched?'是':'否'));
+    status.push('启动存储状态：'+(startup.storageSafe?'可信':'异常/只读保护'));
+    if(startup.initError) status.push('启动解析异常：'+startup.initError);
+    if(startup.lockReason) status.push('启动保护原因：'+startup.lockReason);
+  }
+  if(nativeDiag.lastOperation) status.push('原生最近操作：'+nativeDiag.lastOperation+' / '+nativeDiag.lastResult);
+  if(typeof nativeDiag.storedProfileCount==='number') status.push('原生实际档案数：'+nativeDiag.storedProfileCount);
+  if(typeof nativeDiag.storedBytes==='number') status.push('原生存储字节数：'+nativeDiag.storedBytes);
   if(nativeDiag.packageName) status.push('App 包名：'+nativeDiag.packageName);
-  if(nativeDiag.lastSaveError) status.push('上次保存错误：'+nativeDiag.lastSaveError);
+  if(nativeDiag.lastOperationAt) status.push('原生操作时间：'+new Date(nativeDiag.lastOperationAt).toLocaleString());
   if(nativeDiag.lastError) status.push('原生错误：'+nativeDiag.lastError);
   if(nativeDiag.diagnosticError) status.push('诊断读取错误：'+nativeDiag.diagnosticError);
   const box=document.createElement('div');
@@ -2655,7 +2690,10 @@ function saveModelProfile(silent){
   }
   if(!persistProfiles()){
     aiProfiles=oldProfiles; activeProfileId=oldActive; editingProfileId=oldEditing; syncActiveConfig();
-    if(!silent) out.textContent='保存失败，原配置已保留';
+    const saveDiag=window.__WUMING_AI_PROFILE_DIAG||{};
+    const nativeError=saveDiag.native&&saveDiag.native.lastError?String(saveDiag.native.lastError):'';
+    const detail=String(saveDiag.error||nativeError||aiProfileStorageLockReason||'存储接口未确认写入');
+    if(!silent) out.textContent='保存失败，原配置已保留。原因：'+detail;
     renderModelList();
     renderCurrentCard();
     return false;
@@ -3124,7 +3162,8 @@ async function deleteCurrentChat(){
   deleteSessionMemoryVectors(sid); delete charMemories[sid]; delete memArchives[sid]; delete memDailyLog[sid];
   if(!commitStorageWrites([['无名_sessions_v2',sessionList],['无名_session_memories_v1',charMemories],['无名_session_memories_archive_v1',memArchives],[MEM_VEC_STORE,memVecs],['无名_memory_daily_log_v1',memDailyLog]])){
     sessionList=oldSessions; charMemories=oldMem; memArchives=oldArc; memVecs=oldVec; memDailyLog=oldDaily; toast('删除失败，已恢复原数据'); return;
-  }  if(currentSessionId===sid){currentSessionObj=null; currentSessionId=''; openPage('chatPage'); closeBgModal();}
+  }
+  if(currentSessionId===sid){currentSessionObj=null; currentSessionId=''; openPage('chatPage'); closeBgModal();}
   renderSessionList();
 }
 async function deleteSessionById(sid){
@@ -4123,7 +4162,8 @@ function saveChar(){
   for(const _rule of obj.keywordFormats){
     if(_len(_rule.kw)>120){toast('关键词「'+_rule.kw.slice(0,30)+'」超过 120 个字符');return;}
     if(_len(_rule.fmt)>2000){toast('关键词「'+_rule.kw+'」的格式内容超过 2000 个字符');return;}
-    const _key=_rule.kw.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();    if(_kwSeen.has(_key)){toast('关键词「'+_rule.kw+'」与另一条规则重复（忽略大小写及全半角差异），请修改或删除其中一条');return;}
+    const _key=_rule.kw.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();
+    if(_kwSeen.has(_key)){toast('关键词「'+_rule.kw+'」与另一条规则重复（忽略大小写及全半角差异），请修改或删除其中一条');return;}
     _kwSeen.add(_key);
   }
   const _saveIdx=editingCharIndex;
@@ -5122,7 +5162,8 @@ function importLocalData(file){
         if(x.charIndex!==undefined&&(!Number.isInteger(Number(x.charIndex))||Number(x.charIndex)<0)) throw new Error('备份中存在无效角色索引');
       });
       const seenUids=new Set(); chars.forEach(c=>{ if(c.uid!==undefined&&(!safeId(c.uid)||seenUids.has(c.uid))) throw new Error('备份中存在不安全或重复的角色 UID'); if(c.uid)seenUids.add(c.uid); });
-      const xpIds=new Set(); _asArray(data.xp).forEach(x=>{if(x&&x.id!==undefined){if(!safeId(x.id)||xpIds.has(x.id))throw new Error('备份中存在不安全或重复的 XP ID');xpIds.add(x.id);}});      const desireIds=new Set(); _asArray(data.desireModules).forEach(x=>{if(x&&x.id!==undefined){if(!safeId(x.id)||desireIds.has(x.id))throw new Error('备份中存在不安全或重复的欲境模块 ID');desireIds.add(x.id);}});
+      const xpIds=new Set(); _asArray(data.xp).forEach(x=>{if(x&&x.id!==undefined){if(!safeId(x.id)||xpIds.has(x.id))throw new Error('备份中存在不安全或重复的 XP ID');xpIds.add(x.id);}});
+      const desireIds=new Set(); _asArray(data.desireModules).forEach(x=>{if(x&&x.id!==undefined){if(!safeId(x.id)||desireIds.has(x.id))throw new Error('备份中存在不安全或重复的欲境模块 ID');desireIds.add(x.id);}});
       const memoryIds=new Set(),memoryIdOwners=new Map(); Object.entries(_asObject(data.memories)).forEach(([sid,arr])=>{if(Array.isArray(arr))arr.forEach(m=>{if(m&&m.id!==undefined){if(!safeId(m.id)||memoryIds.has(m.id))throw new Error('备份中存在不安全或重复的记忆 ID');memoryIds.add(m.id);memoryIdOwners.set(m.id,{sid,archived:!!m.archived,content:String(m.content||'')});}});});
       const archiveIds=new Set(),archiveItemIds=new Set(); Object.entries(_asObject(data.archives)).forEach(([sid,a])=>{if(a&&Array.isArray(a.batches))a.batches.forEach(b=>{if(b&&b.id!==undefined){if(!safeId(b.id)||archiveIds.has(b.id))throw new Error('备份中存在不安全或重复的归档 ID');archiveIds.add(b.id);}if(b&&Array.isArray(b.items))b.items.forEach(it=>{if(it&&it.id!==undefined){if(!safeId(it.id)||archiveItemIds.has(it.id))throw new Error('备份中存在不安全或重复的归档记忆 ID');archiveItemIds.add(it.id);const owner=memoryIdOwners.get(it.id);if(owner&&(owner.sid!==sid||!owner.archived||owner.content!==String(it.content||'')))throw new Error('归档记忆 ID 与其他会话或内容冲突');}});});});
       const nextChars=ensureCharListUids(chars);
