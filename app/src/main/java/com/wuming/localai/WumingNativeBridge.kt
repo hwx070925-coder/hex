@@ -3,6 +3,7 @@ package com.wuming.localai
 import android.app.ActivityManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.util.AtomicFile
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.tensai.llamakt.ChatMessage
@@ -131,7 +132,9 @@ class WumingNativeBridge(
             val file = memVecStoreFile(name)
             if (!file.exists()) return "__WUMING_MEM_VEC_MISSING__"
             if (!file.isFile || file.length() > maxBytes) throw IllegalStateException("向量存储文件无效或超过限制")
-            val raw = file.readText(Charsets.UTF_8)
+            // AtomicFile recovers an interrupted write from its backup on process restart.
+            val raw = AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (raw.toByteArray(Charsets.UTF_8).size > maxBytes) throw IllegalStateException("向量存储文件超过限制")
             JSONObject(raw)
             raw
         } catch (e: Exception) {
@@ -141,31 +144,26 @@ class WumingNativeBridge(
 
     private fun writeMemVecJson(name: String, raw: String, maxBytes: Int): Boolean {
         if (closing) return false
+        var stream: java.io.FileOutputStream? = null
+        val target = try { memVecStoreFile(name) } catch (_: Exception) { return false }
+        val atomic = AtomicFile(target)
         return try {
             val bytes = raw.toByteArray(Charsets.UTF_8)
             if (bytes.isEmpty() || bytes.size > maxBytes) return false
             JSONObject(raw)
-            val target = memVecStoreFile(name)
-            val partial = File(target.parentFile, target.name + ".partial")
-            java.io.FileOutputStream(partial).use { stream ->
-                stream.write(bytes)
-                stream.fd.sync()
-            }
-            try {
-                java.nio.file.Files.move(
-                    partial.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (_: Exception) {
-                java.nio.file.Files.move(
-                    partial.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            }
-            target.isFile && target.length() == bytes.size.toLong() &&
-                target.readText(Charsets.UTF_8) == raw
+            if (!target.parentFile!!.exists() && !target.parentFile!!.mkdirs()) return false
+            stream = atomic.startWrite()
+            stream!!.write(bytes)
+            stream!!.fd.sync()
+            atomic.finishWrite(stream!!)
+            stream = null
+            // Do not report success until the committed file can be reopened and parsed.
+            val verified = atomic.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (verified.toByteArray(Charsets.UTF_8).size > maxBytes) return false
+            JSONObject(verified)
+            verified == raw
         } catch (_: Exception) {
+            try { stream?.let { atomic.failWrite(it) } } catch (_: Exception) { }
             false
         }
     }
