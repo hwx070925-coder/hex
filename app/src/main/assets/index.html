@@ -5524,7 +5524,7 @@ async function processSessionLife(sess){
       '只输出一个 JSON 对象，不要 Markdown 代码围栏。格式：{"daily_record":{"time":"","location":"","action":"","met":"","event":"","mood":"","thought":"","summary":""},"important_memories":[{"category":"experience|self|resonance","content":"","importance":3}],"proactive_message":""}。',
       '如果本次不需要日常记录，daily_record 设为 null；如果不需要主动联系，proactive_message 设为空字符串。'
     ].join('\n');
-    const raw=await callAI([{role:'system',content:system+'\n\n你正在执行后台生活补算任务。严格遵守任务输出格式。'},
+    const raw=await callAI([{role:'system',content:system+'\n\n【后台生活任务专用规则，优先于上文的聊天输出格式】你现在不是在回复用户消息，而是在执行后台模拟。忽略上文关键词格式、对话格式、故事推演格式中与本任务冲突的要求；保留角色身份、性格、世界观、关系和记忆事实。用户在补算区间内不在场，不得让用户参与事件或替用户作任何行动。严格按用户任务要求只输出一个合法 JSON 对象，不要 Markdown，不要在 JSON 前后附加解释。'},
       {role:'user',content:task}],null,controller.signal,true,cloneData(aiConfig));
     if(controller.signal.aborted)return false;
     if(!sessionList.some(function(s){return s===sess&&s.id===sid;})||sess.lifeState!==lifeRef||JSON.stringify(sess.lifeState)!==stateBefore)return false;
