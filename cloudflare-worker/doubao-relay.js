@@ -69,7 +69,7 @@ export default {
     if (!relayToken || !env.ARK_API_KEY) {
       return json({ error: { message: "中转服务尚未配置 RELAY_ACCESS_TOKEN / ARK_API_KEY" } }, 503);
     }
-    const suppliedToken = String(request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const suppliedToken = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (suppliedToken !== relayToken) {
       return json({ error: { message: "中转访问令牌不正确" } }, 401);
     }
