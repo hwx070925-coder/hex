@@ -7,13 +7,13 @@ android {
     namespace = "com.wuming.localai"
     compileSdk = 35
     defaultConfig {
-        // Separate application ID so this safety-test build can coexist with
-        // the user's installed app and cannot overwrite its private data.
-        applicationId = "com.wuming.localai.preview"
+        // Side-by-side preview package: keep the existing Round33 install and
+        // its private app data untouched while testing this newer build.
+        applicationId = "com.wuming.localai.preview.round34"
         minSdk = 29
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.31.0-round34-session-life"
+        versionCode = 32
+        versionName = "0.32.0-round34-session-life"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
