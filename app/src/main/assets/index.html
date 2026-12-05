@@ -1935,7 +1935,7 @@ const PROVIDER_PRESETS = {
   ark: { baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: '', hint: '浏览器直连被跨域拦截；需走 Cloudflare Worker 中转（选「自建中转」预设，模型写 ark/ep-xxxx）。模型名填 ep-xxxx 接入点或 doubao 模型 ID，Key 填方舟密钥' },
   openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemma-4-31b-it:free', hint: '浏览器可直连；模型名带 :free 即免费、不扣余额。免费备选：baidu/ernie-5.5-flash-preview:free、nvidia/nemotron-3.5-lightning:free；付费模型需账户有额度' },
   deepseek: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', hint: 'OpenAI 兼容、浏览器可直连；需实名充值、按 token 扣余额，不是免费。模型 deepseek-flash（日常）/ deepseek-v4-pro（更强）；Key 在 platform.deepseek.com' },
-  relay: { baseUrl: '', model: 'groq/openai/gpt-oss-120b', hint: '地址填自己部署的 Worker：https://<worker>.workers.dev/v1；模型名带渠道前缀 groq/、cerebras/、nvidia/、openrouter/、ark/；Key 填对应上游平台的密钥。可保存多个模型档案，在列表里手动切换' },
+  relay: { baseUrl: '', model: 'ark/doubao-seed-2-1-lite-260915', hint: '豆包中转：Base URL 填 Cloudflare Worker 的 https://<worker>.workers.dev/v1；模型名保持 ark/doubao-seed-2-1-lite-260915。若 Worker 已配置 ARK_API_KEY，API Key 可留空；部署文件见项目 cloudflare-worker/doubao-relay.js' },
   groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', hint: 'Groq 免费 Key：console.groq.com/keys；浏览器直连受跨域限制，建议经「自建中转」接入；免费约 1000 次/天、速度快' },
   together: { baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', hint: '开源模型选择多' },
   ollama: { baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b', hint: '本机运行，Key 可留空；需允许跨域 OLLAMA_ORIGINS=*' },
@@ -2830,6 +2830,8 @@ function aiIsReady(){
   if(aiConfig.provider==='localnative') return !!(nativeAIBridgeAvailable()&&window.__wumingNativeModelLoaded);
   if(!aiConfig.baseUrl || !aiConfig.model) return false;
   if(/localhost|127\.0\.0\.1/.test(aiConfig.baseUrl)) return true;
+  // A private relay may hold the upstream credential as a Worker Secret.
+  if(aiConfig.provider==='relay') return true;
   return !!aiConfig.apiKey;
 }
 function confFromEditor(){
