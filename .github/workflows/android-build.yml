@@ -117,8 +117,7 @@ jobs:
           start = html.find("function renderModelList()")
           if start < 0:
               raise SystemExit("renderModelList function not found")
-          end = html.find("\\n}", start)
-          body = html[start:end if end >= 0 else len(html)]
+          body = html[start:start + 1400]
           if "renderAIProfileStorageDiagnostic()" in body:
               raise SystemExit("AI model diagnostic is still auto-rendered in model list")
           required = [
