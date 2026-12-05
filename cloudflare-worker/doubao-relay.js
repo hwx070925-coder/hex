@@ -63,18 +63,22 @@ export default {
       return json({ error: { message: "豆包模型名请使用 ark/<模型ID> 格式" } }, 400);
     }
 
-    const authorization = env.ARK_API_KEY
-      ? "Bearer " + env.ARK_API_KEY
-      : (request.headers.get("Authorization") || "");
-    if (!authorization) {
-      return json({ error: { message: "中转服务未配置 ARK_API_KEY，且请求没有携带 Authorization" } }, 401);
+    // Require a separate client token so a public workers.dev URL cannot be
+    // abused to spend the owner's Ark quota. Keep both values as Worker Secrets.
+    const relayToken = String(env.RELAY_ACCESS_TOKEN || "");
+    if (!relayToken || !env.ARK_API_KEY) {
+      return json({ error: { message: "中转服务尚未配置 RELAY_ACCESS_TOKEN / ARK_API_KEY" } }, 503);
+    }
+    const suppliedToken = String(request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (suppliedToken !== relayToken) {
+      return json({ error: { message: "中转访问令牌不正确" } }, 401);
     }
 
     body.model = upstreamModel;
     const upstreamPath = url.pathname.replace(/^\/v1\//, "/");
     const upstreamUrl = UPSTREAM + upstreamPath;
     const headers = new Headers({
-      "Authorization": authorization,
+      "Authorization": "Bearer " + env.ARK_API_KEY,
       "Content-Type": "application/json",
       "Accept": request.headers.get("Accept") || "application/json"
     });
