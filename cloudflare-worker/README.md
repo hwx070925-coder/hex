@@ -7,10 +7,10 @@
 1. 打开 https://dash.cloudflare.com/ ，进入 **Workers & Pages**。
 2. 创建 Worker，名称可用 `wuming-doubao-relay`。
 3. 进入 Worker 的 **Edit code**，用本目录的 `doubao-relay.js` 完整替换示例代码并部署。
-4. 进入 **Settings → Variables and Secrets**，新增 Secret：
-   - Name：`ARK_API_KEY`
-   - Value：火山方舟 API Key
-5. 保存并重新部署。不要把真正的 API Key 写进代码或提交到 GitHub。
+4. 进入 **Settings → Variables and Secrets**，新增两个 Secret：
+   - `ARK_API_KEY`：火山方舟 API Key
+   - `RELAY_ACCESS_TOKEN`：你自己生成的一串长随机访问令牌（不要与方舟 Key 相同）
+5. 保存并重新部署。不要把真正的 API Key 或访问令牌写进代码或提交到 GitHub。
 
 部署后会得到一个类似 `https://wuming-doubao-relay.<你的账户子域>.workers.dev` 的地址。
 
@@ -20,9 +20,9 @@
 
 - Base URL：`https://<你的 Worker 域名>/v1`
 - Model：`ark/doubao-seed-2-1-lite-260915`
-- API Key：留空（因为密钥已保存在 Worker Secret 中）
+- API Key：填写上一步设置的 `RELAY_ACCESS_TOKEN`（这是中转访问令牌，不是火山方舟 Key）
 
-如果没有在 Worker 设置 `ARK_API_KEY`，则必须在 App 的 API Key 栏填写火山方舟 Key。优先使用 Worker Secret 方式。
+Worker 必须同时配置 `ARK_API_KEY` 和 `RELAY_ACCESS_TOKEN`。App 只保存中转访问令牌；真正的火山方舟 Key 只留在 Worker Secret 中。
 
 ## 测试
 
@@ -42,5 +42,6 @@ Worker 同时开放 `/v1/embeddings`。如要通过 Ark 做向量化，请在 Wo
 
 - Worker 固定转发到火山方舟域名，不接受用户提供的任意上游 URL。
 - CORS 允许 WebView 跨域访问。
-- 配置 `ARK_API_KEY` 后，Worker 不使用客户端传入的 Authorization，密钥不会出现在 App 配置里。
-- 当前版本没有用户级访问令牌或速率限制。若公开分享 Worker 地址，建议后续增加访问令牌/限流，避免他人消耗你的方舟额度。
+- Worker 必须验证 `RELAY_ACCESS_TOKEN`，然后使用服务端的 `ARK_API_KEY` 请求火山方舟。
+- 火山方舟 Key 不会进入 App 配置或浏览器请求。
+- 访问令牌仍会保存在本机模型档案中，不要把它发给别人；当前版本尚无速率限制，不要公开分享令牌。
