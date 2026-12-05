@@ -581,7 +581,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         </div>
         <label style="font-size:12px;color:var(--text-secondary);display:block;margin:8px 0 5px">后台日常模板</label>
         <textarea id="lifeDailyTemplate" rows="5" maxlength="1500" style="width:100%;box-sizing:border-box;resize:vertical" placeholder="时间、地点、行动、遇见的人、事件、心情、想法，以及值得留下的重要经历……"></textarea>
-        <p class="format-hint" style="margin:6px 0 10px">角色会依据性格、设定和本窗口记忆生活；不会替用户编造行动。重要经历会筛选后写入本窗口记忆库。</p>
+        <p class="format-hint" style="margin:6px 0 10px">角色会依据性格、设定和本窗口记忆生活；不会替用户编造行动。重要经历会筛选后写入本窗口记忆库。App 关闭或被系统挂起时，本地模型不会实时生成系统通知；恢复后补算，主动消息会写入本窗口聊天。</p>
         <button class="btn" style="width:100%" onclick="saveSessionLifeSettings()">保存本窗口设置</button>
         <div id="sessionLifeStatus" class="format-hint" style="margin-top:8px"></div>
         <details style="margin-top:10px">
@@ -5435,6 +5435,7 @@ function renderSessionLifeLogList(){
 function saveSessionLifeSettings(){
   const sess=currentSessionObj;if(!sess||sess.type!=='single')return;
   ensureSessionLifeState(sess);
+  const beforeLife=cloneData(sess.lifeState);
   const state=sess.lifeState,s=state.settings,now=Date.now();
   const proactiveEl=document.getElementById('lifeProactiveEnabled');
   const dailyEl=document.getElementById('lifeDailyEnabled');
@@ -5452,7 +5453,7 @@ function saveSessionLifeSettings(){
   s.proactiveIntervalHours=LIFE_PROACTIVE_INTERVALS.includes(ph)?ph:12;
   s.dailyIntervalHours=LIFE_DAILY_INTERVALS.includes(dh)?dh:6;
   s.template=template;
-  if(!saveAllSessions()){toast('后台设置保存失败，已恢复原设置');renderSessionLifeSettings();return;}
+  if(!saveAllSessions()){sess.lifeState=beforeLife;toast('后台设置保存失败，已恢复原设置');renderSessionLifeSettings();return;}
   renderSessionLifeSettings();toast('已保存当前聊天窗口的后台设置');scheduleSessionLifeSimulation(sess);
 }
 function parseSessionLifeOutput(raw){
