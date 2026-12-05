@@ -553,6 +553,44 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         <div class="divider"></div>
       </div>
 
+      <!-- ===== 本聊天窗口独立的后台生活 ===== -->
+      <div id="sessionLifeSection">
+        <h2 style="margin-top:0">角色后台生活</h2>
+        <p class="muted">设置只属于当前聊天窗口。同一个角色的其他聊天不会共享开关、日常记录或后台经历。</p>
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;margin:10px 0">
+          <span>允许角色主动发消息</span>
+          <input type="checkbox" id="lifeProactiveEnabled">
+        </label>
+        <div style="display:flex;align-items:center;gap:8px;margin:6px 0 12px">
+          <span class="muted" style="flex:1">主动联系间隔</span>
+          <select id="lifeProactiveInterval" style="max-width:120px;margin:0">
+            <option value="6">约 6 小时</option><option value="12">约 12 小时</option>
+            <option value="24">约 1 天</option><option value="48">约 2 天</option>
+          </select>
+        </div>
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;margin:10px 0">
+          <span>启用后台日常运行</span>
+          <input type="checkbox" id="lifeDailyEnabled">
+        </label>
+        <div style="display:flex;align-items:center;gap:8px;margin:6px 0 12px">
+          <span class="muted" style="flex:1">日常记录间隔</span>
+          <select id="lifeDailyInterval" style="max-width:120px;margin:0">
+            <option value="3">约 3 小时</option><option value="6">约 6 小时</option>
+            <option value="12">约 12 小时</option><option value="24">约 1 天</option>
+          </select>
+        </div>
+        <label style="font-size:12px;color:var(--text-secondary);display:block;margin:8px 0 5px">后台日常模板</label>
+        <textarea id="lifeDailyTemplate" rows="5" maxlength="1500" style="width:100%;box-sizing:border-box;resize:vertical" placeholder="时间、地点、行动、遇见的人、事件、心情、想法，以及值得留下的重要经历……"></textarea>
+        <p class="format-hint" style="margin:6px 0 10px">角色会依据性格、设定和本窗口记忆生活；不会替用户编造行动。重要经历会筛选后写入本窗口记忆库。</p>
+        <button class="btn" style="width:100%" onclick="saveSessionLifeSettings()">保存本窗口设置</button>
+        <div id="sessionLifeStatus" class="format-hint" style="margin-top:8px"></div>
+        <details style="margin-top:10px">
+          <summary style="cursor:pointer;font-size:13px;color:var(--text-secondary);padding:8px 0">查看后台日常记录</summary>
+          <div id="sessionLifeLogList" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto"></div>
+        </details>
+        <div class="divider"></div>
+      </div>
+
       <!-- ===== 推进剧情（按会话独立保存） ===== -->
       <div id="storyAdvanceSection">
         <h2 style="margin-top:0">推进剧情</h2>
@@ -2968,6 +3006,7 @@ function openBgModal(){
   document.getElementById('singleMemorySection').style.display = 'block';
   renderCurrentDesireStatus();
   renderStoryAdvanceUI();
+  renderSessionLifeSettings();
 }
 function closeBgModal(){ modalBgUploadEpoch++; document.getElementById('bgModal').style.display='none'; }
 
@@ -3273,6 +3312,7 @@ function openSessionById(sid){
   if(!obj) return;
   abortGenerationForSessionSwitch(sid);
   currentSessionId=sid; currentSessionObj=obj;
+  if(ensureSessionLifeState(obj)) saveAllSessions();
   const talkNameEl=document.getElementById('talkCharName');
   const talkSubEl=document.getElementById('talkSubtitle');
   const talkAvatar=document.getElementById('talkAvatar');
@@ -3287,6 +3327,7 @@ function openSessionById(sid){
     talkAvatar.removeAttribute('src'); talkAvatar.style.background='#343434'; talkAvatar.textContent='？';
   }
   renderChatBox(); renderStoryAdvanceUI(); openPage('talkPage');
+  scheduleSessionLifeSimulation(obj);
 }
 
 function renderAll(){
@@ -3763,6 +3804,12 @@ async function buildSystemPrompt(charIdx, sess){
       p+='（只在这些细节确实和当前话题有关时自然提起，无关就当没看见。）\n';
     }
   }
+  const _lifeRecords = sess && sess.lifeState && Array.isArray(sess.lifeState.records) ? sess.lifeState.records.slice(-5) : [];
+  if(_lifeRecords.length){
+    p+='【你最近的后台生活经历】\n';
+    _lifeRecords.forEach(function(r){ if(r&&r.summary) p+='- '+String(r.summary).slice(0,700)+'\n'; });
+    p+='这些是你在用户不聊天期间真实发生于本窗口故事中的经历。保持时间线连续，不要否认或随意改写；不相关时不必主动提起。\n';
+  }
   p+='这是你和用户的私聊，没有第三方在场。\n';
   // 推进剧情：本轮临时指令（仅由 advanceStoryOnce 置位，生成结束即清理，不进存档）
   if(sess&&sess._storyAdvanceRequest===true){
@@ -3937,6 +3984,7 @@ async function sendMessage(){
   const input=document.getElementById('message');
   const text=input.value.trim();
   if(!text||!currentSessionObj||isSending) return;
+  cancelSessionLifeSimulation(currentSessionId);
   if(currentSessionObj.type==='single'&&!resolveSessionChar(currentSessionObj)){toast('原角色已删除，无法继续生成；可以保留或删除此聊天。');return;}
   if(!aiIsReady()){
     toast('还没有可用模型：请在「我的 → 设置 → AI 模型管理」添加一个模型并设为当前。');
@@ -5210,6 +5258,7 @@ function importLocalData(file){
         x.msgs=x.msgs.filter(m=>m&&typeof m==='object'&&!Array.isArray(m)&&(m.type==='user'||m.type==='ai')).map(m=>({type:m.type,content:String(m.content||'').slice(0,100000),speakerIndex:Number.isInteger(m.speakerIndex)?m.speakerIndex:undefined,speakerUid:safeId(m.speakerUid)?m.speakerUid:undefined}));
         if(x.charUid!==undefined&&!safeId(x.charUid)) throw new Error('备份中存在不安全的角色关联 UID');
         if(x.charIndex!==undefined&&(!Number.isInteger(Number(x.charIndex))||Number(x.charIndex)<0)) throw new Error('备份中存在无效角色索引');
+        x.lifeState=normalizeSessionLifeState(x.lifeState);
       });
       const seenUids=new Set(); chars.forEach(c=>{ if(c.uid!==undefined&&(!safeId(c.uid)||seenUids.has(c.uid))) throw new Error('备份中存在不安全或重复的角色 UID'); if(c.uid)seenUids.add(c.uid); });
       const xpIds=new Set(); _asArray(data.xp).forEach(x=>{if(x&&x.id!==undefined){if(!safeId(x.id)||xpIds.has(x.id))throw new Error('备份中存在不安全或重复的 XP ID');xpIds.add(x.id);}});      const desireIds=new Set(); _asArray(data.desireModules).forEach(x=>{if(x&&x.id!==undefined){if(!safeId(x.id)||desireIds.has(x.id))throw new Error('备份中存在不安全或重复的欲境模块 ID');desireIds.add(x.id);}});
