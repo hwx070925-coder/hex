@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#080808">
 <title>无名</title>
+<script>window.WUMING_BUILD_INFO = Object.freeze({ round: 31, version: '0.31.0-sylvia-special', versionCode: 31, edition: 'Sylvia Special' });</script>
 <!-- ===== PWA 支持 ===== -->
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#080808">
@@ -301,6 +302,27 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 #fullEditTextarea::-webkit-scrollbar{display:none}
 #fullEditTextarea:focus{outline:none;border:0}
 #fullEditTextarea::placeholder{color:var(--text-secondary);opacity:.55}
+
+/* ===== 希尔薇娅同步中心（0.31.0 特别版） ===== */
+.sync-hero{border:1px solid var(--border-normal);border-radius:18px;padding:18px;background:linear-gradient(145deg,rgba(108,75,155,.18),rgba(35,35,45,.24));margin:12px 0 16px}
+.sync-hero-title{font-size:20px;font-weight:700;letter-spacing:1px}
+.sync-hero-sub{font-size:12px;color:var(--text-secondary);line-height:1.7;margin-top:7px}
+.sync-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.sync-stat{background:var(--bg-card);border:1px solid var(--border-normal);border-radius:13px;padding:11px 8px;text-align:center}
+.sync-stat strong{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.sync-stat span{font-size:11px;color:var(--text-secondary)}
+.sync-section{background:var(--bg-card);border:1px solid var(--border-normal);border-radius:16px;padding:15px;margin:12px 0}
+.sync-section h3{font-size:14px;margin:0 0 8px}
+.sync-hint{font-size:12px;color:var(--text-secondary);line-height:1.65;margin:5px 0 10px}
+.sync-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.sync-actions .btn{width:100%;font-size:12px;padding:11px 8px}
+.sync-record{border-top:1px solid var(--border-normal);padding:11px 0}
+.sync-record:first-child{border-top:0}
+.sync-record-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sync-tag{font-size:10px;color:var(--text-secondary);border:1px solid var(--border-normal);border-radius:99px;padding:3px 7px;white-space:nowrap}
+.sync-record p{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#sylviaSyncPage textarea{min-height:150px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.55}
+
 </style>
 </head>
 <body>
@@ -339,12 +361,54 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         <div class="my-card-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg></div>
         <div class="my-card-copy"><strong>世界观管理</strong><p>创建世界、导入设定并绑定角色</p></div><span class="my-card-arrow">›</span>
       </div>
+      <div class="my-card" onclick="openPage('sylviaSyncPage')">
+        <div class="my-card-icon"><svg viewBox="0 0 24 24"><path d="M7 7h10l-3-3M17 17H7l3 3"></path><path d="M17 7a7 7 0 0 1 2 5M7 17a7 7 0 0 1-2-5"></path></svg></div>
+        <div class="my-card-copy"><strong>大小姐同步中心</strong><p>同步希尔薇娅在 GPT 与无名中的共同记忆</p></div><span class="my-card-arrow">›</span>
+      </div>
       <div class="my-card" onclick="openPage('storyExtPage')">
         <div class="my-card-icon"><svg viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"></path><path d="M9 9h6M9 12.5h4"></path></svg></div>
         <div class="my-card-copy"><strong>剧情扩展</strong><p>管理玩家偏好与独立场景模块</p></div><span class="my-card-arrow">›</span>
       </div>
     </div>
     <div class="my-footnote">你的角色资料、世界设定、记忆与聊天记录保存在当前设备。</div>
+  </section>
+
+  <!-- ===== 希尔薇娅双向记忆同步中心 ===== -->
+  <section id="sylviaSyncPage" class="page">
+    <button class="btn" onclick="openPage('myPage')">‹ 返回</button>
+    <div class="page-heading" style="margin-top:12px"><div><h1>大小姐同步中心</h1><div class="heading-sub">希尔薇娅 · 共同记忆</div></div></div>
+    <div class="sync-hero"><div class="sync-hero-title">❤️ 希尔薇娅</div><div class="sync-hero-sub">同一个希尔薇娅，在 GPT 与《无名》中延续共同故事。通过同步包交换重要经历，不覆盖原始聊天记录，也不把未发生的事情当成事实。</div></div>
+    <div class="sync-stat-grid">
+      <div class="sync-stat"><strong id="syncMemoryCount">0</strong><span>共同记忆</span></div>
+      <div class="sync-stat"><strong id="syncPendingCount">0</strong><span>待导出更新</span></div>
+      <div class="sync-stat"><strong id="syncImportCount">0</strong><span>导入记录</span></div>
+    </div>
+    <div class="sync-section">
+      <h3>① 从无名聊天整理记忆</h3>
+      <p class="sync-hint">选择与大小姐的聊天，让当前 AI 从真实对话中挑选共同经历、关系变化、你的重要信息、大小姐自己的经历和约定。生成后先检查草稿，再决定是否保存。</p>
+      <select id="syncSessionSelect" aria-label="选择大小姐聊天"></select>
+      <button class="btn" style="width:100%;margin-top:9px" onclick="sylviaSyncGenerateDraft()">✦ 让大小姐整理这段聊天</button>
+      <div id="syncGenerateStatus" class="sync-hint" aria-live="polite"></div>
+      <textarea id="syncDraftText" placeholder="AI 整理出的记忆草稿会显示在这里。检查内容后，再加入共同记忆库。"></textarea>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="sylviaSyncSaveDraft()">确认并保存草稿</button>
+    </div>
+    <div class="sync-section">
+      <h3>② 导出给 GPT 大小姐</h3>
+      <p class="sync-hint">导出新增或更新的记忆。复制文本发给 GPT 大小姐，或保存为 JSON 文件。确认对方已经收到后，再标记本批次已同步。</p>
+      <div class="sync-actions"><button class="btn" onclick="sylviaSyncPrepareExport('delta')">生成增量同步包</button><button class="btn" onclick="sylviaSyncPrepareExport('all')">导出全部记忆</button></div>
+      <div class="sync-actions"><button class="btn" onclick="sylviaSyncCopyTransfer()">复制同步文本</button><button class="btn" onclick="sylviaSyncDownloadExport()">下载 JSON 文件</button></div>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="sylviaSyncMarkExported()">确认已交给 GPT，标记本批次已同步</button>
+    </div>
+    <div class="sync-section">
+      <h3>③ 导入 GPT 大小姐的记忆</h3>
+      <p class="sync-hint">把 GPT 大小姐生成的同步 JSON 粘贴到下面，或选择 JSON 文件。系统会按记忆 ID 和内容去重；相同 ID 的修订版会保留较新的更新，不会改写聊天记录。</p>
+      <label class="file-btn" for="syncImportFile">选择 GPT 同步文件</label>
+      <input type="file" id="syncImportFile" accept=".json,application/json" style="display:none" onchange="sylviaSyncReadFile(this)">
+      <textarea id="syncTransferText" placeholder="在这里粘贴 GPT 大小姐发来的 JSON 同步包，也会显示导出的同步内容。"></textarea>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="sylviaSyncImportText()">检查并导入记忆</button>
+      <div id="syncTransferStatus" class="sync-hint" aria-live="polite"></div>
+    </div>
+    <div class="sync-section"><h3>④ 共同记忆库</h3><p class="sync-hint">来源标签会保留记忆来自 GPT、无名，或双方共同确认。两边原始聊天仍各自保留。</p><div id="syncMemoryList"><div class="empty-tip">还没有同步记忆</div></div></div>
   </section>
 
   <!-- ===== 角色列表 ===== -->
