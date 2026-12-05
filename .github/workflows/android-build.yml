@@ -1,4 +1,4 @@
-name: Build Wuming Round31 native vector persistence
+name: Build Wuming 0.31.0 Sylvia Special
 permissions:
   contents: read
 on:
@@ -25,6 +25,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Restore stable Sylvia preview debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: wuming-sylvia-special-debug-signing-v1-${{ runner.os }}
+      - name: Ensure stable debug signing key exists
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          fi
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -98,6 +109,8 @@ jobs:
           grep -q 'setPersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'removePersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'installNativeStorageMirror' app/src/main/assets/index.html
+          grep -q 'wuming_sylvia_sync_v1' app/src/main/assets/index.html
+          grep -q 'sylviaSyncGenerateDraft' app/src/main/assets/index.html
           grep -q 'beginBackupExport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'requestBackupImport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
@@ -107,20 +120,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round31-模型与向量持久化-debug-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-希尔薇娅特别版-0.31.0-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
-          { echo "版本：0.30.0-round31-vector-persist"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
+          { echo "版本：0.31.0-sylvia-special"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
-          无名本地AI Android 预览版 Round31
+          无名·希尔薇娅特别版 Android 预览版 0.31.0
           
           这是 debug 测试 APK，目标 ABI：arm64-v8a（适用于 iQOO 13 等 ARM64 手机）。
           下载 GitHub Actions Artifact ZIP 后解压，点击 APK 安装；若 Android 阻止安装，请按系统提示允许该来源安装应用。
-          此 APK 为 Round31 debug 测试包，包名 com.wuming.localai.preview。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
+          此 APK 为 0.31.0 希尔薇娅特别版 debug 测试包，包名 com.wuming.localai.preview.sylvia。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
           EOF
       - name: Upload install package
         uses: actions/upload-artifact@v4
         with:
-          name: 无名-Round31-模型与向量持久化-APK
+          name: 无名-希尔薇娅特别版-0.31.0-APK
           path: build-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -139,7 +152,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: |
           {
-            echo "## 无名 Round31 Android 构建"
+            echo "## 无名·希尔薇娅特别版 0.31.0 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
             echo "- 版本：0.30.0-round31-vector-persist"
             echo "- 目标：arm64-v8a debug APK"
