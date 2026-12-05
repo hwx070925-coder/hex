@@ -5547,8 +5547,8 @@ async function processSessionLife(sess){
     if(proactiveDue&&typeof parsed.proactive_message==='string')proactive=parsed.proactive_message.trim().slice(0,2000);
     if(proactive)sess.msgs.push({type:'ai',content:proactive,speakerIndex:charList.indexOf(character),speakerUid:character.uid||undefined});
     state.lastSimulatedAt=now;state.retryAfterAt=0;
-    if(settings.dailyEnabled)state.nextDailyAt=now+settings.dailyIntervalHours*3600000;
-    if(settings.proactiveEnabled)state.nextProactiveAt=now+settings.proactiveIntervalHours*3600000;
+    if(dailyDue&&settings.dailyEnabled)state.nextDailyAt=now+settings.dailyIntervalHours*3600000;
+    if(proactiveDue&&settings.proactiveEnabled)state.nextProactiveAt=now+settings.proactiveIntervalHours*3600000;
     if(!commitStorageWrites([['无名_sessions_v2',sessionList],['无名_session_memories_v1',charMemories],
       ['无名_session_memories_archive_v1',memArchives],[MEM_VEC_STORE,memVecs]])){
       sess.lifeState=beforeState;sess.msgs=beforeMsgs;charMemories=beforeMem;memArchives=beforeArc;memVecs=beforeVec;
