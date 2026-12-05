@@ -113,12 +113,13 @@ jobs:
           grep -q 'sylviaSyncGenerateDraft' app/src/main/assets/index.html
           python3 - <<'PY'
           from pathlib import Path
-          import re
           html = Path("app/src/main/assets/index.html").read_text()
-          match = re.search(r"function renderModelList\\(\\)\\s*\\{(.*?)\\n\\}", html, re.S)
-          if not match:
+          start = html.find("function renderModelList()")
+          if start < 0:
               raise SystemExit("renderModelList function not found")
-          if "renderAIProfileStorageDiagnostic()" in match.group(1):
+          end = html.find("\\n}", start)
+          body = html[start:end if end >= 0 else len(html)]
+          if "renderAIProfileStorageDiagnostic()" in body:
               raise SystemExit("AI model diagnostic is still auto-rendered in model list")
           required = [
               "sylviaSyncGenerateDraft", "sylviaSyncSaveDraft",
@@ -127,13 +128,13 @@ jobs:
               "sylviaSyncImportText", "sylviaSyncReadFile",
               "sylviaSyncMergePackage", "sylviaSyncPersist"
           ]
-          missing = [name for name in required if not re.search(r"function\\s+" + name + r"\\b", html)]
+          missing = [name for name in required if "function " + name + "(" not in html]
           if missing:
               raise SystemExit("Missing Sylvia sync functions: " + ", ".join(missing))
           for element_id in ["sylviaSyncPage", "syncSessionSelect", "syncDraftText",
                              "syncTransferText", "syncMemoryList", "syncGenerateStatus",
                              "syncTransferStatus", "syncImportFile"]:
-              if not re.search(r'id=["\\']' + re.escape(element_id) + r'["\\']', html):
+              if 'id="' + element_id + '"' not in html:
                   raise SystemExit("Missing Sylvia sync UI element: " + element_id)
           print("Sylvia UI/static checks passed; model diagnostic is not auto-rendered.")
           PY
