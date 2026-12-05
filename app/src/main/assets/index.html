@@ -5360,6 +5360,236 @@ function importLocalData(file){
   reader.readAsText(file);
 }
 
+
+/* Per-chat life simulation. Offline intervals are caught up on the next foreground visit. */
+const LIFE_DEFAULT_TEMPLATE='依据角色性格、设定、关系和本聊天窗口已有记忆，记录这段时间的生活。写明时间、地点、行动、遇见的人、事件、心情与想法。日常自然、有变化，不要机械流水账；不要替用户编造行动或决定；重大事件必须有合理因果。只把真正重要、值得长期记住的经历提炼为记忆。';
+const LIFE_DAILY_INTERVALS=[3,6,12,24];
+const LIFE_PROACTIVE_INTERVALS=[6,12,24,48];
+let _lifeSimulationBusy=false;
+let _lifeSimulationSessionId='';
+let _lifeSimulationAbort=null;
+let _lifeSchedulerRunning=false;
+
+function normalizeSessionLifeState(raw){
+  const now=Date.now();
+  const src=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+  const old=src.settings&&typeof src.settings==='object'&&!Array.isArray(src.settings)?src.settings:{};
+  const dh=LIFE_DAILY_INTERVALS.includes(Number(old.dailyIntervalHours))?Number(old.dailyIntervalHours):6;
+  const ph=LIFE_PROACTIVE_INTERVALS.includes(Number(old.proactiveIntervalHours))?Number(old.proactiveIntervalHours):12;
+  const last=Number.isFinite(Number(src.lastSimulatedAt))&&Number(src.lastSimulatedAt)>0?Number(src.lastSimulatedAt):now;
+  const records=Array.isArray(src.records)?src.records.filter(r=>r&&typeof r==='object'&&!Array.isArray(r)).slice(-120).map(r=>({
+    id:safeLegacySessionId(r.id)?r.id:genUid(),
+    fromAt:Number(r.fromAt)||last,toAt:Number(r.toAt)||Number(r.createdAt)||now,
+    createdAt:Number(r.createdAt)||now,summary:String(r.summary||'').slice(0,3000),
+    location:String(r.location||'').slice(0,160),action:String(r.action||'').slice(0,500),
+    met:String(r.met||'').slice(0,300),event:String(r.event||'').slice(0,600),
+    mood:String(r.mood||'').slice(0,240),thought:String(r.thought||'').slice(0,400)
+  })).filter(r=>r.summary):[];
+  return {
+    settings:{proactiveEnabled:old.proactiveEnabled===true,dailyEnabled:old.dailyEnabled===true,
+      proactiveIntervalHours:ph,dailyIntervalHours:dh,template:String(old.template||LIFE_DEFAULT_TEMPLATE).slice(0,1500)},
+    lastSimulatedAt:last,
+    nextDailyAt:Number(src.nextDailyAt)>0?Number(src.nextDailyAt):last+dh*3600000,
+    nextProactiveAt:Number(src.nextProactiveAt)>0?Number(src.nextProactiveAt):last+ph*3600000,
+    retryAfterAt:Number(src.retryAfterAt)>0?Number(src.retryAfterAt):0,records:records
+  };
+}
+function ensureSessionLifeState(sess){
+  if(!sess||typeof sess!=='object') return false;
+  const before=sess.lifeState?JSON.stringify(sess.lifeState):'';
+  const normalized=normalizeSessionLifeState(sess.lifeState);
+  if(before!==JSON.stringify(normalized)){sess.lifeState=normalized;return true;}
+  return false;
+}
+function renderSessionLifeSettings(){
+  const sess=currentSessionObj, section=document.getElementById('sessionLifeSection');
+  if(!section) return;
+  if(!sess||sess.type!=='single'){section.style.display='none';return;}
+  section.style.display='block';ensureSessionLifeState(sess);
+  const s=sess.lifeState.settings;
+  const set=function(id,v){const el=document.getElementById(id);if(el)el.value=String(v);};
+  const check=function(id,v){const el=document.getElementById(id);if(el)el.checked=!!v;};
+  check('lifeProactiveEnabled',s.proactiveEnabled);check('lifeDailyEnabled',s.dailyEnabled);
+  set('lifeProactiveInterval',s.proactiveIntervalHours);set('lifeDailyInterval',s.dailyIntervalHours);set('lifeDailyTemplate',s.template);
+  const status=document.getElementById('sessionLifeStatus');
+  if(status) status.textContent=(s.dailyEnabled||s.proactiveEnabled)
+    ?'本窗口后台功能已配置。前台定期检查；离线期间的时间差会在下次恢复时补算。'
+    :'本窗口后台功能当前关闭。保存开关后才会开始计时。';
+  renderSessionLifeLogList();
+}
+function renderSessionLifeLogList(){
+  const wrap=document.getElementById('sessionLifeLogList');if(!wrap)return;
+  wrap.innerHTML='';
+  const sess=currentSessionObj;
+  const records=sess&&sess.lifeState&&Array.isArray(sess.lifeState.records)?sess.lifeState.records.slice().reverse():[];
+  if(!records.length){wrap.innerHTML='<div class="muted" style="font-size:12px;padding:8px 0">还没有后台日常记录。</div>';return;}
+  records.slice(0,30).forEach(function(r){
+    const item=document.createElement('div');
+    item.style.cssText='padding:9px;border:1px solid var(--border-normal);border-radius:10px;background:var(--bg-btn-normal)';
+    const date=new Date(Number(r.createdAt)||Date.now()).toLocaleString();
+    const meta=[r.location,r.mood].filter(Boolean).join(' · ');
+    item.innerHTML='<div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px">'+escapeHtml(date+(meta?' · '+meta:''))+'</div><div style="font-size:12px;line-height:1.55;white-space:pre-wrap">'+escapeHtml(r.summary||'')+'</div>';
+    wrap.appendChild(item);
+  });
+}
+function saveSessionLifeSettings(){
+  const sess=currentSessionObj;if(!sess||sess.type!=='single')return;
+  ensureSessionLifeState(sess);
+  const state=sess.lifeState,s=state.settings,now=Date.now();
+  const proactiveEl=document.getElementById('lifeProactiveEnabled');
+  const dailyEl=document.getElementById('lifeDailyEnabled');
+  const pEl=document.getElementById('lifeProactiveInterval'),dEl=document.getElementById('lifeDailyInterval');
+  const tEl=document.getElementById('lifeDailyTemplate');
+  const proactive=!!(proactiveEl&&proactiveEl.checked),daily=!!(dailyEl&&dailyEl.checked);
+  const ph=Number(pEl&&pEl.value)||12,dh=Number(dEl&&dEl.value)||6;
+  const template=String(tEl&&tEl.value||'').trim().slice(0,1500)||LIFE_DEFAULT_TEMPLATE;
+  if(proactive&&!s.proactiveEnabled)state.nextProactiveAt=now+ph*3600000;
+  if(daily&&!s.dailyEnabled)state.nextDailyAt=now+dh*3600000;
+  if(ph!==s.proactiveIntervalHours)state.nextProactiveAt=now+ph*3600000;
+  if(dh!==s.dailyIntervalHours)state.nextDailyAt=now+dh*3600000;
+  if((proactive&&!s.proactiveEnabled)||(daily&&!s.dailyEnabled))state.lastSimulatedAt=now;
+  s.proactiveEnabled=proactive;s.dailyEnabled=daily;
+  s.proactiveIntervalHours=LIFE_PROACTIVE_INTERVALS.includes(ph)?ph:12;
+  s.dailyIntervalHours=LIFE_DAILY_INTERVALS.includes(dh)?dh:6;
+  s.template=template;
+  if(!saveAllSessions()){toast('后台设置保存失败，已恢复原设置');renderSessionLifeSettings();return;}
+  renderSessionLifeSettings();toast('已保存当前聊天窗口的后台设置');scheduleSessionLifeSimulation(sess);
+}
+function parseSessionLifeOutput(raw){
+  const clean=String(raw||'').trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'');
+  const match=clean.match(/\{[\s\S]*\}/);
+  if(match){try{return JSON.parse(match[0]);}catch(e){}}
+  return {daily_record:{summary:clean.slice(0,2500)},important_memories:[],proactive_message:''};
+}
+function sessionLifeRecordSummary(record,raw){
+  if(typeof record==='string')return record.slice(0,2500);
+  const r=record&&typeof record==='object'?record:{};
+  const fields=[r.time?'时间：'+r.time:'',r.location?'地点：'+r.location:'',
+    r.action?'行动：'+r.action:'',r.met?'遇见：'+r.met:'',r.event?'事件：'+r.event:'',
+    r.mood?'心情：'+r.mood:'',r.thought?'想法：'+r.thought:''].filter(Boolean);
+  return (r.summary?String(r.summary):fields.join('\n')).slice(0,2500)||String(raw||'').slice(0,2500);
+}
+function addSessionLifeMemories(sid,items){
+  if(!sid||!Array.isArray(items))return 0;
+  if(!Array.isArray(charMemories[sid]))charMemories[sid]=[];
+  const store=charMemories[sid];let added=0;
+  items.slice(0,5).forEach(function(item){
+    if(!item||typeof item!=='object')return;
+    const content=String(item.content||'').trim().slice(0,240);if(content.length<4)return;
+    const category=MEM_CATEGORIES[item.category]?item.category:'experience';
+    if(store.some(function(m){return m&&!m.archived&&(m.content===content||m.content.includes(content)||content.includes(m.content));}))return;
+    const importance=Math.max(1,Math.min(5,Math.round(Number(item.importance)||3)));
+    store.push(normalizeMemory({id:genUid(),content:content,category:category,source:'auto',
+      pinned:!!MEM_CATEGORIES[category].pinned,importance:importance,createdAt:Date.now(),
+      updatedAt:Date.now(),lastRecallAt:0,archived:false,batchId:''}));
+    added++;
+  });
+  if(added)enforceMemoryArchive(sid,false);
+  return added;
+}
+function cancelSessionLifeSimulation(sid){
+  if(_lifeSimulationAbort&&(!_lifeSimulationSessionId||!sid||_lifeSimulationSessionId===sid)){
+    try{_lifeSimulationAbort.abort(new DOMException('用户开始聊天，暂停后台模拟','AbortError'));}catch(e){}
+  }
+}
+async function processSessionLife(sess){
+  if(_lifeSimulationBusy||isSending||!sess||!sess.id||!sessionList.some(function(s){return s===sess&&s.id===sess.id;}))return false;
+  if(!aiIsReady())return false;
+  ensureSessionLifeState(sess);
+  const state=sess.lifeState,settings=state.settings,now=Date.now();
+  if(state.retryAfterAt>now)return false;
+  const dailyDue=!!settings.dailyEnabled&&now>=state.nextDailyAt;
+  const proactiveDue=!!settings.proactiveEnabled&&now>=state.nextProactiveAt;
+  if(!dailyDue&&!proactiveDue)return false;
+  const character=resolveSessionChar(sess);if(!character)return false;
+  const sid=sess.id,lifeRef=state,stateBefore=JSON.stringify(state),startAt=Number(state.lastSimulatedAt)||now;
+  const controller=new AbortController();
+  _lifeSimulationBusy=true;_lifeSimulationSessionId=sid;_lifeSimulationAbort=controller;
+  try{
+    const system=await buildSystemPrompt(charList.indexOf(character),sess);
+    if(controller.signal.aborted)return false;
+    const prior=state.records.slice(-4).map(function(r){return r.summary;}).join('\n');
+    const task=[
+      '现在执行一次角色后台生活补算。你仍然是角色本人，不是旁白助手。',
+      '补算区间：'+new Date(startAt).toLocaleString()+' 至 '+new Date(now).toLocaleString()+'。',
+      '这是角色独自在用户未聊天期间的生活。不得虚构用户在场、替用户行动、替用户回复或替用户作决定。',
+      '延续角色设定、性格、已有记忆、关系和此前后台经历。事件自然、有因果，不要强行制造重大事件。',
+      '最近后台经历：'+(prior||'暂无')+'。',
+      '本窗口日常模板：'+String(settings.template||LIFE_DEFAULT_TEMPLATE),
+      '本次需要生成日常记录：'+(dailyDue?'是':'否')+'；本次允许主动联系用户：'+(proactiveDue?'是':'否')+'。',
+      '若需要日常记录，按模板写出时间、地点、行动、遇见的人、事件、心情和想法；没有值得记忆的事，重要记忆数组可以为空。',
+      '若允许主动联系，只在确实有自然理由时生成简短消息；没有必要联系时留空。',
+      '重要记忆只提炼会影响后续关系、角色认知或持续剧情的事实，普通琐事不要写入长期记忆。',
+      '只输出一个 JSON 对象，不要 Markdown 代码围栏。格式：{"daily_record":{"time":"","location":"","action":"","met":"","event":"","mood":"","thought":"","summary":""},"important_memories":[{"category":"experience|self|resonance","content":"","importance":3}],"proactive_message":""}。',
+      '如果本次不需要日常记录，daily_record 设为 null；如果不需要主动联系，proactive_message 设为空字符串。'
+    ].join('\n');
+    const raw=await callAI([{role:'system',content:system+'\n\n你正在执行后台生活补算任务。严格遵守任务输出格式。'},
+      {role:'user',content:task}],null,controller.signal,true,cloneData(aiConfig));
+    if(controller.signal.aborted)return false;
+    if(!sessionList.some(function(s){return s===sess&&s.id===sid;})||sess.lifeState!==lifeRef||JSON.stringify(sess.lifeState)!==stateBefore)return false;
+    const parsed=parseSessionLifeOutput(raw);
+    const beforeState=cloneData(sess.lifeState),beforeMsgs=cloneData(sess.msgs);
+    const beforeMem=cloneData(charMemories),beforeArc=cloneData(memArchives),beforeVec=cloneData(memVecs);
+    if(dailyDue){
+      const rec=parsed.daily_record,summary=sessionLifeRecordSummary(rec,raw);
+      if(summary){
+        const obj=rec&&typeof rec==='object'?rec:{};
+        state.records.push({id:genUid(),fromAt:startAt,toAt:now,createdAt:now,summary:summary,
+          location:String(obj.location||'').slice(0,160),action:String(obj.action||'').slice(0,500),
+          met:String(obj.met||'').slice(0,300),event:String(obj.event||'').slice(0,600),
+          mood:String(obj.mood||'').slice(0,240),thought:String(obj.thought||'').slice(0,400)});
+        state.records=state.records.slice(-120);
+      }
+    }
+    const added=addSessionLifeMemories(sid,parsed.important_memories);
+    let proactive='';
+    if(proactiveDue&&typeof parsed.proactive_message==='string')proactive=parsed.proactive_message.trim().slice(0,2000);
+    if(proactive)sess.msgs.push({type:'ai',content:proactive,speakerIndex:charList.indexOf(character),speakerUid:character.uid||undefined});
+    state.lastSimulatedAt=now;state.retryAfterAt=0;
+    if(settings.dailyEnabled)state.nextDailyAt=now+settings.dailyIntervalHours*3600000;
+    if(settings.proactiveEnabled)state.nextProactiveAt=now+settings.proactiveIntervalHours*3600000;
+    if(!commitStorageWrites([['无名_sessions_v2',sessionList],['无名_session_memories_v1',charMemories],
+      ['无名_session_memories_archive_v1',memArchives],[MEM_VEC_STORE,memVecs]])){
+      sess.lifeState=beforeState;sess.msgs=beforeMsgs;charMemories=beforeMem;memArchives=beforeArc;memVecs=beforeVec;
+      return false;
+    }
+    if(added>0&&vecEnabled())Promise.resolve(backfillMemVecs(sid,30)).catch(function(){});
+    if(currentSessionObj&&currentSessionObj.id===sid){
+      renderChatBox();
+      const bg=document.getElementById('bgModal');
+      if(bg&&bg.style.display==='flex')renderSessionLifeSettings();
+    }
+    renderSessionList();return true;
+  }catch(err){
+    if(!(err&&err.name==='AbortError')){
+      try{state.retryAfterAt=Date.now()+30*60*1000;saveAllSessions();}catch(e){}
+    }
+    return false;
+  }finally{
+    _lifeSimulationBusy=false;_lifeSimulationSessionId='';_lifeSimulationAbort=null;
+  }
+}
+function scheduleSessionLifeSimulation(sess){
+  if(!sess)return;
+  setTimeout(function(){if(document.visibilityState==='visible')processSessionLife(sess);},250);
+}
+async function runSessionLifeScheduler(){
+  if(_lifeSchedulerRunning||document.visibilityState!=='visible'||isSending||_lifeSimulationBusy)return;
+  _lifeSchedulerRunning=true;
+  try{
+    for(const sess of sessionList){
+      if(!sess||!sess.lifeState)continue;
+      const state=normalizeSessionLifeState(sess.lifeState),now=Date.now();
+      const due=(state.settings.dailyEnabled&&now>=state.nextDailyAt)||(state.settings.proactiveEnabled&&now>=state.nextProactiveAt);
+      if(due){await processSessionLife(sess);break;}
+    }
+  }finally{_lifeSchedulerRunning=false;}
+}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')runSessionLifeScheduler();});
+window.addEventListener('focus',function(){runSessionLifeScheduler();});
+window.addEventListener('pageshow',function(){runSessionLifeScheduler();});
+setInterval(runSessionLifeScheduler,60000);
+
 renderAll();
 
 </script>
