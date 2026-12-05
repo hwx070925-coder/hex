@@ -1,4 +1,4 @@
-name: Build Wuming 0.31.0 Sylvia Special
+name: Build Wuming 0.31.1 Sylvia Special
 permissions:
   contents: read
 on:
@@ -111,6 +111,32 @@ jobs:
           grep -q 'installNativeStorageMirror' app/src/main/assets/index.html
           grep -q 'wuming_sylvia_sync_v1' app/src/main/assets/index.html
           grep -q 'sylviaSyncGenerateDraft' app/src/main/assets/index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("app/src/main/assets/index.html").read_text()
+          match = re.search(r"function renderModelList\\(\\)\\s*\\{(.*?)\\n\\}", html, re.S)
+          if not match:
+              raise SystemExit("renderModelList function not found")
+          if "renderAIProfileStorageDiagnostic()" in match.group(1):
+              raise SystemExit("AI model diagnostic is still auto-rendered in model list")
+          required = [
+              "sylviaSyncGenerateDraft", "sylviaSyncSaveDraft",
+              "sylviaSyncPrepareExport", "sylviaSyncCopyTransfer",
+              "sylviaSyncDownloadExport", "sylviaSyncMarkExported",
+              "sylviaSyncImportText", "sylviaSyncReadFile",
+              "sylviaSyncMergePackage", "sylviaSyncPersist"
+          ]
+          missing = [name for name in required if not re.search(r"function\\s+" + name + r"\\b", html)]
+          if missing:
+              raise SystemExit("Missing Sylvia sync functions: " + ", ".join(missing))
+          for element_id in ["sylviaSyncPage", "syncSessionSelect", "syncDraftText",
+                             "syncTransferText", "syncMemoryList", "syncGenerateStatus",
+                             "syncTransferStatus", "syncImportFile"]:
+              if not re.search(r'id=["\\']' + re.escape(element_id) + r'["\\']', html):
+                  raise SystemExit("Missing Sylvia sync UI element: " + element_id)
+          print("Sylvia UI/static checks passed; model diagnostic is not auto-rendered.")
+          PY
           grep -q 'beginBackupExport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'requestBackupImport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
@@ -120,7 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-希尔薇娅特别版-0.31.0-debug-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-希尔薇娅特别版-0.31.1-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
           { echo "版本：0.31.0-sylvia-special"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
