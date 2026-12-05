@@ -130,9 +130,9 @@ class WumingNativeBridge(
         if (closing) return "__WUMING_MEM_VEC_CLOSING__"
         return try {
             val file = memVecStoreFile(name)
-            if (!file.exists()) return "__WUMING_MEM_VEC_MISSING__"
-            if (!file.isFile || file.length() > maxBytes) throw IllegalStateException("向量存储文件无效或超过限制")
-            // AtomicFile recovers an interrupted write from its backup on process restart.
+            val backup = File(file.path + ".bak")
+            if (!file.exists() && !backup.exists()) return "__WUMING_MEM_VEC_MISSING__"
+            // AtomicFile can restore the last committed backup after an interrupted write.
             val raw = AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
             if (raw.toByteArray(Charsets.UTF_8).size > maxBytes) throw IllegalStateException("向量存储文件超过限制")
             JSONObject(raw)
@@ -188,9 +188,12 @@ class WumingNativeBridge(
         return try {
             val vectors = memVecStoreFile("mem_vecs.json")
             val probe = memVecStoreFile("mem_vec_probe.json")
-            val vectorsOk = !vectors.exists() || vectors.delete()
-            val probeOk = !probe.exists() || probe.delete()
-            vectorsOk && probeOk
+            // AtomicFile keeps a .bak during replacement; delete both base and recovery
+            // files so a later openRead cannot resurrect a cache that the user cleared.
+            AtomicFile(vectors).delete()
+            AtomicFile(probe).delete()
+            !vectors.exists() && !File(vectors.path + ".bak").exists() &&
+                !probe.exists() && !File(probe.path + ".bak").exists()
         } catch (_: Exception) {
             false
         }
