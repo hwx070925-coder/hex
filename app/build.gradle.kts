@@ -12,8 +12,8 @@ android {
         applicationId = "com.wuming.localai.preview.sylvia"
         minSdk = 29
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.31.0-sylvia-special"
+        versionCode = 32
+        versionName = "0.31.1-sylvia-special"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
