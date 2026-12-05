@@ -3984,7 +3984,7 @@ async function sendMessage(){
   const input=document.getElementById('message');
   const text=input.value.trim();
   if(!text||!currentSessionObj||isSending) return;
-  cancelSessionLifeSimulation(currentSessionId);
+  cancelSessionLifeSimulation();
   if(currentSessionObj.type==='single'&&!resolveSessionChar(currentSessionObj)){toast('原角色已删除，无法继续生成；可以保留或删除此聊天。');return;}
   if(!aiIsReady()){
     toast('还没有可用模型：请在「我的 → 设置 → AI 模型管理」添加一个模型并设为当前。');
