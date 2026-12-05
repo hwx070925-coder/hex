@@ -36,6 +36,22 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.1"
       - name: Add Android CMake to PATH
         run: echo "$ANDROID_HOME/cmake/3.31.1/bin" >> "$GITHUB_PATH"
+      - name: Restore stable preview debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: wuming-round34-preview-debug-signing-v1-${{ runner.os }}
+      - name: Ensure preview debug signing key exists
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - name: Toolchain preflight
         run: |
           mkdir -p build-logs
@@ -130,13 +146,13 @@ jobs:
           mkdir -p build-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round34-聊天窗后台生活-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
-          { echo "版本：0.31.0-round34-session-life"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
+          { echo "版本：0.32.0-round34-session-life"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
           无名本地AI Android 预览版 Round34
           
           这是 debug 测试 APK，目标 ABI：arm64-v8a（适用于 iQOO 13 等 ARM64 手机）。
           下载 GitHub Actions Artifact ZIP 后解压，点击 APK 安装；若 Android 阻止安装，请按系统提示允许该来源安装应用。
-          此 APK 为 Round34 debug 测试包，包名 com.wuming.localai.preview。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
+          此 APK 为 Round34 debug 测试包，包名 com.wuming.localai.preview.round34。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
           EOF
       - name: Upload install package
         uses: actions/upload-artifact@v4
@@ -162,7 +178,7 @@ jobs:
           {
             echo "## 无名 Round34 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
-            echo "- 版本：0.31.0-round34-session-life"
+            echo "- 版本：0.32.0-round34-session-life"
             echo "- 目标：arm64-v8a debug APK"
             echo "- 成功时下载 Artifact：无名-Round34-聊天窗后台生活-APK"
             echo "- 若失败，请下载诊断 Artifact：WumingLocalAI-build-logs（30天有效）"
