@@ -2643,7 +2643,6 @@ function renderModelList(){
   const wrap = document.getElementById('aiModelList');
   if(!wrap) return;
   wrap.innerHTML = '';
-  renderAIProfileStorageDiagnostic();
   if(!aiProfiles.length){
     const empty=document.createElement('p');
     empty.className='format-hint';
