@@ -9,11 +9,11 @@ android {
     defaultConfig {
         // Separate application ID so this safety-test build can coexist with
         // the user's installed app and cannot overwrite its private data.
-        applicationId = "com.wuming.localai.preview"
+        applicationId = "com.wuming.localai.preview.sylvia"
         minSdk = 29
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.30.0-round31-vector-persist"
+        versionCode = 31
+        versionName = "0.31.0-sylvia-special"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
