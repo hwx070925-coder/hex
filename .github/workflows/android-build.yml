@@ -1,4 +1,4 @@
-name: Build Wuming Round32 model profile initialization fix
+name: Build Wuming Round34 per-session life simulation
 permissions:
   contents: read
 on:
@@ -73,6 +73,24 @@ jobs:
         with:
           gradle-version: 8.13
           cache-cleanup: on-success
+      - name: Validate embedded HTML JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          html = pathlib.Path("app/src/main/assets/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script\\b[^>]*>(.*?)</script\\s*>", html, flags=re.I | re.S)
+          checked = 0
+          for index, source in enumerate(scripts):
+              if not source.strip():
+                  continue
+              path = pathlib.Path(f"/tmp/wuming-inline-{index}.js")
+              path.write_text(source, encoding="utf-8")
+              subprocess.run(["node", "--check", str(path)], check=True)
+              checked += 1
+          if checked == 0:
+              raise SystemExit("No inline JavaScript blocks were checked")
+          print(f"Validated {checked} inline JavaScript blocks")
+          PY
       - name: Gradle build debug APK
         run: |
           set -o pipefail
@@ -98,6 +116,9 @@ jobs:
           grep -q 'setPersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'removePersistentWebValue' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'installNativeStorageMirror' app/src/main/assets/index.html
+          grep -q 'normalizeSessionLifeState' app/src/main/assets/index.html
+          grep -q 'addSessionLifeMemories' app/src/main/assets/index.html
+          grep -q 'scheduleSessionLifeSimulation' app/src/main/assets/index.html
           grep -q 'beginBackupExport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'requestBackupImport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
@@ -107,9 +128,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round31-模型与向量持久化-debug-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round34-聊天窗后台生活-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
-          { echo "版本：0.30.0-round31-vector-persist"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
+          { echo "版本：0.31.0-round34-session-life"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
           无名本地AI Android 预览版 Round31
           
@@ -120,7 +141,7 @@ jobs:
       - name: Upload install package
         uses: actions/upload-artifact@v4
         with:
-          name: 无名-Round31-模型与向量持久化-APK
+          name: 无名-Round34-聊天窗后台生活-APK
           path: build-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -139,9 +160,9 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: |
           {
-            echo "## 无名 Round31 Android 构建"
+            echo "## 无名 Round34 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
-            echo "- 版本：0.30.0-round31-vector-persist"
+            echo "- 版本：0.31.0-round34-session-life"
             echo "- 目标：arm64-v8a debug APK"
             echo "- 成功时下载 Artifact：无名-Round31-模型与向量持久化-APK"
             echo "- 若失败，请下载诊断 Artifact：WumingLocalAI-build-logs（30天有效）"
