@@ -117,7 +117,7 @@ jobs:
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
           { echo "版本：0.30.0-round33-vector-verified-relay"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
-          无名本地AI Android 预览版 Round31
+          无名本地AI Android 预览版 Round33
           
           这是 debug 测试 APK，目标 ABI：arm64-v8a（适用于 iQOO 13 等 ARM64 手机）。
           下载 GitHub Actions Artifact ZIP 后解压，点击 APK 安装；若 Android 阻止安装，请按系统提示允许该来源安装应用。
@@ -147,8 +147,8 @@ jobs:
           {
             echo "## 无名 Round33 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
-            echo "- 版本：0.30.0-round31-vector-persist"
+            echo "- 版本：0.30.0-round33-vector-verified-relay"
             echo "- 目标：arm64-v8a debug APK"
-            echo "- 成功时下载 Artifact：无名-Round31-模型与向量持久化-APK"
+            echo "- 成功时下载 Artifact：无名-0.30.0-Round33-记忆向量修复-豆包中转-APK"
             echo "- 若失败，请下载诊断 Artifact：WumingLocalAI-build-logs（30天有效）"
           } >> "$GITHUB_STEP_SUMMARY"
