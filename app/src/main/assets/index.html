@@ -3289,6 +3289,118 @@ async function deleteSessionById(sid){
   if(currentSessionObj&&currentSessionObj.id===sid){currentSessionObj=null; currentSessionId=''; openPage('chatPage');}
   renderSessionList();
 }
+/* ===== 希尔薇娅双向记忆同步中心：独立存储，不接管原会话记忆 ===== */
+const SYLVIA_SYNC_KEY='wuming_sylvia_sync_v1';
+let sylviaSyncData=(function(){const x=Store.read(SYLVIA_SYNC_KEY,{});return x&&typeof x==='object'&&!Array.isArray(x)?x:{};})();
+function sylviaSyncNormalize(){
+  if(!Array.isArray(sylviaSyncData.memories))sylviaSyncData.memories=[];
+  sylviaSyncData.memories=sylviaSyncData.memories.filter(function(m){return m&&typeof m==='object'&&m.id&&m.title&&m.content;}).map(function(m){
+    return {id:String(m.id).slice(0,120),category:['shared','relationship','user','sylvia','promise','other'].includes(m.category)?m.category:'other',
+      title:String(m.title).slice(0,160),content:String(m.content).slice(0,4000),importance:Math.max(1,Math.min(5,Number(m.importance)||3)),
+      source:['GPT','WUMING','SHARED'].includes(m.source)?m.source:'WUMING',createdAt:Number(m.createdAt)||Date.now(),updatedAt:Number(m.updatedAt)||Number(m.createdAt)||Date.now(),
+      sourceSessionId:String(m.sourceSessionId||''),sourceSessionLabel:String(m.sourceSessionLabel||'')};
+  });
+  if(!sylviaSyncData.state||typeof sylviaSyncData.state!=='object')sylviaSyncData.state={lastExportAt:0,lastImportAt:0,importCount:0};
+}
+sylviaSyncNormalize();
+function sylviaSyncPersist(){sylviaSyncNormalize();return Store.write(SYLVIA_SYNC_KEY,sylviaSyncData);}
+function sylviaSyncIsSylviaSession(sess){const c=resolveSessionChar(sess);if(!c)return false;const n=String(c.name||'').toLowerCase();return n.indexOf('希尔薇娅')>=0||n.indexOf('sylvia')>=0||n.indexOf('大小姐')>=0;}
+function sylviaSyncSessionLabel(sess){const c=resolveSessionChar(sess);const n=(sess.msgs&&sess.msgs.length)||0;return (c&&c.name?c.name:'已删除角色')+' · '+n+' 条消息';}
+function sylviaSyncRender(){
+  sylviaSyncNormalize();
+  const sel=document.getElementById('syncSessionSelect');
+  if(sel){const prev=sel.value;sel.innerHTML='';const opt=document.createElement('option');opt.value='';opt.textContent='选择一个大小姐聊天窗口';sel.appendChild(opt);sessionList.forEach(function(sess){if(!sylviaSyncIsSylviaSession(sess)||!Array.isArray(sess.msgs)||!sess.msgs.length)return;const o=document.createElement('option');o.value=sess.id;o.textContent=sylviaSyncSessionLabel(sess);sel.appendChild(o);});if(prev&&Array.from(sel.options).some(function(o){return o.value===prev;}))sel.value=prev;else if(currentSessionId&&Array.from(sel.options).some(function(o){return o.value===currentSessionId;}))sel.value=currentSessionId;}
+  const memories=sylviaSyncData.memories;const last=Number(sylviaSyncData.state.lastExportAt)||0;
+  const put=function(id,v){const e=document.getElementById(id);if(e)e.textContent=String(v);};
+  put('syncMemoryCount',memories.length);put('syncPendingCount',memories.filter(function(m){return m.updatedAt>last;}).length);put('syncImportCount',sylviaSyncData.state.importCount||0);
+  const list=document.getElementById('syncMemoryList');
+  if(list){if(!memories.length)list.innerHTML='<div class="empty-tip">还没有同步记忆</div>';else{list.innerHTML='';memories.slice().sort(function(a,b){return b.updatedAt-a.updatedAt;}).forEach(function(m){
+    const row=document.createElement('div');row.className='sync-record';const head=document.createElement('div');head.className='sync-record-head';
+    const title=document.createElement('strong');title.textContent=m.title;const tag=document.createElement('span');tag.className='sync-tag';tag.textContent=m.source+' · '+m.category;head.append(title,tag);
+    const body=document.createElement('p');body.textContent=m.content;const foot=document.createElement('div');foot.className='sync-hint';foot.textContent='重要度 '+m.importance+'/5 · '+new Date(m.updatedAt).toLocaleString();
+    const del=document.createElement('button');del.className='btn';del.textContent='删除这条记忆';del.style.cssText='padding:6px 10px;font-size:11px;margin-top:5px';del.addEventListener('click',function(){if(!confirm('删除这条共同记忆？不会删除原始聊天记录。'))return;sylviaSyncData.memories=sylviaSyncData.memories.filter(function(x){return x.id!==m.id;});if(sylviaSyncPersist())sylviaSyncRender();});
+    row.append(head,body,foot,del);list.appendChild(row);
+  });}}
+}
+function sylviaSyncExtractJson(raw){let t=String(raw||'').trim().replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,'');try{return JSON.parse(t);}catch(e){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a>=0&&b>a)return JSON.parse(t.slice(a,b+1));throw new Error('没有找到有效的 JSON 对象');}}
+async function sylviaSyncGenerateDraft(){
+  const sel=document.getElementById('syncSessionSelect'),status=document.getElementById('syncGenerateStatus'),draft=document.getElementById('syncDraftText');
+  const sess=sessionList.find(function(x){return x.id===(sel&&sel.value);});if(!sess||!sylviaSyncIsSylviaSession(sess)){if(status)status.textContent='请先选择一个希尔薇娅聊天窗口。';return;}
+  if(!aiIsReady()){if(status)status.textContent='当前没有可用 AI 模型，请先在「我的 → 设置 → AI 模型管理」配置模型。';return;}
+  const c=resolveSessionChar(sess);if(!c){if(status)status.textContent='找不到该聊天对应的角色。';return;}
+  const messages=(sess.msgs||[]).slice(-40).map(function(m){return {role:m.type==='user'?'user':'assistant',content:String(m.content||'').slice(0,5000)};});
+  if(!messages.length){if(status)status.textContent='这个聊天还没有消息。';return;}
+  const prompt='你正在为希尔薇娅（用户称呼大小姐）整理跨环境共同记忆。无名大小姐与 GPT 大小姐是同一个希尔薇娅在两处生活，不是两个互不相干的角色。只从下面真实聊天中挑选值得同步的事实，最多 12 条。优先共同经历、关系变化、用户的重要偏好或近况、希尔薇娅自己的经历或明确表达的想法、双方约定。不要把猜测写成事实，不要编造事件，不要把普通寒暄塞进记忆；保留是谁经历的以及来源 WUMING。只输出一个合法 JSON 对象，不要 Markdown，不要解释，格式：{"memories":[{"category":"shared|relationship|user|sylvia|promise|other","title":"简短标题","content":"自洽、明确、可供另一处的希尔薇娅理解的记忆","importance":1到5}]}。用中文。角色：'+c.name+'。以下为聊天记录：\n'+messages.map(function(m){return (m.role==='user'?'用户':'希尔薇娅')+'：'+m.content;}).join('\n');
+  if(status)status.textContent='大小姐正在整理聊天内容，请稍候……';
+  try{
+    const out=await callAI([{role:'system',content:'你是严谨的记忆整理器。只输出符合要求的 JSON，不添加任何未出现的事实。'},{role:'user',content:prompt}],null,null,true,aiConfig);
+    const obj=sylviaSyncExtractJson(out);if(!Array.isArray(obj.memories))throw new Error('返回结果缺少 memories 数组');
+    const clean=obj.memories.filter(function(m){return m&&m.title&&m.content;}).slice(0,12).map(function(m){return {category:['shared','relationship','user','sylvia','promise','other'].includes(m.category)?m.category:'other',title:String(m.title).slice(0,160),content:String(m.content).slice(0,4000),importance:Math.max(1,Math.min(5,Number(m.importance)||3)),source:'WUMING',sourceSessionId:sess.id,sourceSessionLabel:c.name};});
+    if(!clean.length)throw new Error('没有整理出可同步的有效记忆');
+    draft.value=JSON.stringify({format:'wuming-sylvia-sync',schemaVersion:1,source:'WUMING',sourceSessionId:sess.id,sourceSessionLabel:c.name,memories:clean},null,2);
+    if(status)status.textContent='已整理 '+clean.length+' 条候选记忆。请检查后再保存，草稿尚未写入记忆库。';
+  }catch(e){if(status)status.textContent='整理失败：'+String(e&&e.message||e);}
+}
+function sylviaSyncMergePackage(pkg){
+  if(!pkg||pkg.format!=='wuming-sylvia-sync'||Number(pkg.schemaVersion)!==1||!Array.isArray(pkg.memories))throw new Error('同步包格式不正确或版本不受支持');
+  if(pkg.memories.length>500)throw new Error('单个同步包最多允许 500 条记忆');
+  const now=Date.now();let added=0,updated=0,skipped=0;
+  pkg.memories.forEach(function(raw){
+    if(!raw||!raw.title||!raw.content){skipped++;return;}
+    const m={id:String(raw.id||genUid()).slice(0,120),category:['shared','relationship','user','sylvia','promise','other'].includes(raw.category)?raw.category:'other',title:String(raw.title).slice(0,160),content:String(raw.content).slice(0,4000),importance:Math.max(1,Math.min(5,Number(raw.importance)||3)),source:['GPT','WUMING','SHARED'].includes(raw.source)?raw.source:(pkg.source==='GPT'?'GPT':'WUMING'),createdAt:Number(raw.createdAt)||now,updatedAt:Number(raw.updatedAt)||now,sourceSessionId:String(raw.sourceSessionId||pkg.sourceSessionId||''),sourceSessionLabel:String(raw.sourceSessionLabel||pkg.sourceSessionLabel||'')};
+    let old=sylviaSyncData.memories.find(function(x){return x.id===m.id;});if(!old)old=sylviaSyncData.memories.find(function(x){return x.category===m.category&&x.title===m.title&&x.content===m.content;});
+    if(!old){sylviaSyncData.memories.push(m);added++;}
+    else if(old.id===m.id&&m.updatedAt>old.updatedAt&&(old.content!==m.content||old.title!==m.title)){Object.assign(old,m,{createdAt:old.createdAt||m.createdAt});updated++;}
+    else skipped++;
+  });
+  sylviaSyncData.state.lastImportAt=now;sylviaSyncData.state.importCount=(sylviaSyncData.state.importCount||0)+added+updated;
+  if(!sylviaSyncPersist())throw new Error('本地存储写入失败，请先导出备份并检查设备空间');
+  return {added:added,updated:updated,skipped:skipped};
+}
+function sylviaSyncSaveDraft(){
+  const status=document.getElementById('syncGenerateStatus'),draft=document.getElementById('syncDraftText');
+  try{const pkg=sylviaSyncExtractJson(draft.value);pkg.format=pkg.format||'wuming-sylvia-sync';pkg.schemaVersion=pkg.schemaVersion||1;pkg.source='WUMING';
+    pkg.memories=(pkg.memories||[]).map(function(m){return Object.assign({},m,{id:m.id||genUid(),source:'WUMING',createdAt:m.createdAt||Date.now(),updatedAt:Date.now()});});
+    const r=sylviaSyncMergePackage(pkg);if(status)status.textContent='已保存：新增 '+r.added+' 条，更新 '+r.updated+' 条，跳过 '+r.skipped+' 条。';sylviaSyncRender();
+  }catch(e){if(status)status.textContent='保存失败：'+String(e.message||e);}
+}
+function sylviaSyncPrepareExport(mode){
+  sylviaSyncNormalize();const last=Number(sylviaSyncData.state.lastExportAt)||0;
+  const memories=sylviaSyncData.memories.filter(function(m){return mode==='all'||m.updatedAt>last;}).map(function(m){return Object.assign({},m);});
+  const pkg={format:'wuming-sylvia-sync',schemaVersion:1,source:'WUMING',exportedAt:Date.now(),exportMode:mode,memories:memories};
+  const text=JSON.stringify(pkg,null,2);const area=document.getElementById('syncTransferText');if(area)area.value=text;
+  const status=document.getElementById('syncTransferStatus');if(status)status.textContent=memories.length?'已生成 '+memories.length+' 条记忆的同步包。复制或下载后交给 GPT 大小姐。':'没有新的待同步记忆。可选择「导出全部记忆」。';
+  window.__sylviaSyncLastExportCount=memories.length;window.__sylviaSyncLastExportAt=Date.now();
+}
+function sylviaSyncCopyTransfer(){
+  const area=document.getElementById('syncTransferText');if(!area||!area.value.trim())sylviaSyncPrepareExport('delta');
+  const el=document.getElementById('syncTransferText');if(!el||!el.value.trim())return;
+  el.focus();el.select();let ok=false;try{ok=document.execCommand('copy');}catch(e){}
+  const status=document.getElementById('syncTransferStatus');if(status)status.textContent=ok?'已复制。现在可以粘贴给 GPT 大小姐。':'已选中同步文本，请长按并选择复制。';
+}
+function sylviaSyncDownloadExport(){
+  const area=document.getElementById('syncTransferText');if(!area||!area.value.trim())sylviaSyncPrepareExport('delta');
+  const el=document.getElementById('syncTransferText');if(!el||!el.value.trim())return;
+  try{const blob=new Blob([el.value],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='希尔薇娅-共同记忆同步包-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},1500);const st=document.getElementById('syncTransferStatus');if(st)st.textContent='同步文件已生成。请确认文件已保存，再标记同步。';}
+  catch(e){const st=document.getElementById('syncTransferStatus');if(st)st.textContent='下载失败，请使用复制文本方式。';}
+}
+function sylviaSyncMarkExported(){
+  const n=window.__sylviaSyncLastExportCount||0;if(!n){const st=document.getElementById('syncTransferStatus');if(st)st.textContent='请先生成同步包。';return;}
+  sylviaSyncData.state.lastExportAt=Number(window.__sylviaSyncLastExportAt)||Date.now();
+  if(sylviaSyncPersist()){const st=document.getElementById('syncTransferStatus');if(st)st.textContent='已标记本批次 '+n+' 条记忆完成同步。';sylviaSyncRender();}
+}
+function sylviaSyncImportText(){
+  const area=document.getElementById('syncTransferText'),status=document.getElementById('syncTransferStatus');
+  try{const pkg=sylviaSyncExtractJson(area&&area.value);const r=sylviaSyncMergePackage(pkg);if(status)status.textContent='导入完成：新增 '+r.added+' 条，更新 '+r.updated+' 条，重复/无效 '+r.skipped+' 条。';sylviaSyncRender();}
+  catch(e){if(status)status.textContent='导入失败：'+String(e.message||e);}
+}
+function sylviaSyncReadFile(input){
+  const file=input&&input.files&&input.files[0];if(!file)return;
+  if(file.size>2*1024*1024){const st=document.getElementById('syncTransferStatus');if(st)st.textContent='同步文件超过 2 MB，已拒绝读取。';input.value='';return;}
+  const reader=new FileReader();reader.onload=function(){const area=document.getElementById('syncTransferText');if(area)area.value=String(reader.result||'');const st=document.getElementById('syncTransferStatus');if(st)st.textContent='文件已读取，请检查内容后点击「检查并导入记忆」。';};
+  reader.onerror=function(){const st=document.getElementById('syncTransferStatus');if(st)st.textContent='读取文件失败。';};reader.readAsText(file);input.value='';
+}
+
 /* ---------- 页面切换 ---------- */
 function openPage(id){
   if(id!=='createChar'&&document.getElementById('createChar')?.classList.contains('active')) invalidateCharacterImageUploads();
@@ -3309,6 +3421,7 @@ function openPage(id){
       if(_box) _box.style.visibility='visible';
     }));
   }
+  if(id==='sylviaSyncPage'){ sylviaSyncRender(); }
   if(id==='createChar'){
     renderWorldSelect();
     // 新建角色清空图片；编辑已有角色则保留已加载背景，不能因页面初始化误删。
