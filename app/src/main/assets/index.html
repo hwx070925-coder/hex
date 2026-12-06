@@ -303,7 +303,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 #fullEditTextarea::placeholder{color:var(--text-secondary);opacity:.55}
 .ai-profile-storage-diagnostic{display:none!important}
 .memory-actions .memory-edit,.memory-actions .memory-del,.memory-actions .mem-pin{box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1}
-.edit-msg-btns .btn,.ui-modal .btn-row .btn,.ai-model-editor-modal .btn-row .btn{height:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.edit-msg-btns .btn,.ui-modal .btn-row .btn,.ai-model-editor-modal .btn-row .btn,#editMsgModal .modal > .btn,#aiModelEditorModal .modal > .btn{height:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
 </style>
 </head>
 <body>
@@ -845,7 +845,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         <p class="format-hint" id="aiTestResult" style="margin-top:10px">未测试</p>
         <p class="format-hint" id="aiEditorHint" style="margin-top:6px"></p>
       </div>
-      <button type="button" class="btn" style="width:100%;margin-top:12px" onclick="closeModelEditor()">关闭</button>
+      <button type="button" class="btn" style="width:100%;margin-top:12px" onclick="closeModelEditor()">返回</button>
     </div>
   </div>
 
@@ -2495,7 +2495,7 @@ async function confirmAsync(message, okText, title){
   return r === true;
 }
 async function promptAsync(message, defaultValue, title){
-  const r = await uiDialog({title:title||'请输入', message, input:true, defaultValue:defaultValue||'', okText:'保存'});
+  const r = await uiDialog({title:title||'请输入', message, input:true, defaultValue:defaultValue||'', okText:'保存', cancelText:'返回'});
   return (r === null || r === true) ? null : r;
 }
 let toastTimer = null;
