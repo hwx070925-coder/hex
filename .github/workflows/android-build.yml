@@ -1,4 +1,5 @@
 name: Build Wuming Round34 vector, API mode and editor safeguards
+# Round34 final source revision includes verified embedding-probe persistence.
 permissions:
   contents: read
 on:
