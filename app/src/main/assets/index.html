@@ -2601,6 +2601,17 @@ function openSettingsModal(){
   renderModelList();
   renderCurrentCard();
   renderSpeedPanel();
+  // 向量接口是设置页的全局配置，不属于单个模型编辑器。
+  // 每次打开设置页都从启动时读取的 embConfig 回填，避免重启后输入框显示为空。
+  var ec=_asObject(embConfig);
+  var eb=document.getElementById('embBaseUrl');
+  var em=document.getElementById('embModel');
+  var ek=document.getElementById('embApiKey');
+  if(eb) eb.value=String(ec.baseUrl||'');
+  if(em) em.value=String(ec.model||'');
+  if(ek) ek.value=String(ec.apiKey||'');
+  var er=document.getElementById('embTestResult');
+  if(er) er.textContent=(ec.baseUrl||ec.model||ec.apiKey)?'已载入已保存的向量接口配置':'未测试';
 }
 function closeSettingsModal(){ document.getElementById('settingsModal').style.display = 'none'; }
 
