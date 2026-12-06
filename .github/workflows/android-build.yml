@@ -113,7 +113,7 @@ jobs:
           mkdir -p build-artifacts
           cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round34-记忆向量与模式修复-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
-          { echo "版本：0.30.0-round34-vector-fix"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
+          { echo "版本：0.30.0-round34-vector-persistence"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
           无名本地AI Android 预览版 Round34
           
@@ -145,7 +145,7 @@ jobs:
           {
             echo "## 无名 Round34 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
-            echo "- 版本：0.30.0-round34-vector-fix"
+            echo "- 版本：0.30.0-round34-vector-persistence"
             echo "- 目标：arm64-v8a debug APK"
             echo "- 成功时下载 Artifact：无名-Round34-记忆向量与模式修复-APK"
             echo "- 若失败，请下载诊断 Artifact：WumingLocalAI-build-logs（30天有效）"
