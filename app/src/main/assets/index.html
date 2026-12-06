@@ -1306,8 +1306,13 @@ async function ensureVecReady(silent){
       var v=await _embOnce(url, model, 'connectivity test');
       if(epoch!==_memoryDataEpoch) return false;
       if(isValidEmbeddingVector(v)){
-        vecProbe={ ready:true, failed:false, url:url, model:model, dim:v.length, at:Date.now() };
-        nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, vecProbe);
+        const verifiedProbe={ ready:true, failed:false, url:url, model:model, dim:v.length, at:Date.now() };
+        if(!nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, verifiedProbe)){
+          vecProbe={ready:false,failed:true,url:'',model:'',at:Date.now()};
+          toast('向量接口已连通，但探测配置未能持久化；已暂停语义检索');
+          return false;
+        }
+        vecProbe=verifiedProbe;
         return true;
       }
     }
