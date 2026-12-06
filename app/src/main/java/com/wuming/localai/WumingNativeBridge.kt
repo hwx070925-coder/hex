@@ -126,6 +126,7 @@ class WumingNativeBridge(
         return File(memVecStoreFolder(), name)
     }
 
+    @Synchronized
     private fun readMemVecJson(name: String, maxBytes: Long): String {
         if (closing) return "__WUMING_MEM_VEC_CLOSING__"
         return try {
@@ -142,6 +143,7 @@ class WumingNativeBridge(
         }
     }
 
+    @Synchronized
     private fun writeMemVecJson(name: String, raw: String, maxBytes: Int): Boolean {
         if (closing) return false
         var stream: java.io.FileOutputStream? = null
@@ -183,6 +185,7 @@ class WumingNativeBridge(
         writeMemVecJson("mem_vec_probe.json", raw, 1024 * 1024)
 
     @JavascriptInterface
+    @Synchronized
     fun clearMemVecStore(): Boolean {
         if (closing) return false
         return try {
