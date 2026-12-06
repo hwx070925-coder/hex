@@ -1129,6 +1129,9 @@ function nativeMemVecRead(method,key){
     }
     return _asObject(Store.read(key,{}));
   }
+  if(!nativeMemVecStorageWritable){
+    try{return _asObject(Store.read(key,{}));}catch(_){return {};}
+  }
   try{
     var raw=window.WumingNativeAI[method]();
     if(raw==='__WUMING_MEM_VEC_MISSING__'){
