@@ -202,6 +202,42 @@ class WumingNativeBridge(
         }
     }
 
+    /** Read-only diagnostic for memory-vector persistence; never mutates files. */
+    @JavascriptInterface
+    fun getMemVecStoreDiagnostic(): String {
+        return try {
+            val vectors = memVecStoreFile("mem_vecs.json")
+            val probe = memVecStoreFile("mem_vec_probe.json")
+            val folder = memVecStoreFolder()
+            fun countKeys(file: File): Int {
+                if (!file.isFile) return -1
+                return try {
+                    JSONObject(file.readText(Charsets.UTF_8)).length()
+                } catch (_: Exception) {
+                    -1
+                }
+            }
+            JSONObject()
+                .put("closing", closing)
+                .put("folder", folder.absolutePath)
+                .put("folderExists", folder.exists())
+                .put("vectorsExists", vectors.exists())
+                .put("vectorsBytes", if (vectors.exists()) vectors.length() else -1L)
+                .put("vectorsModifiedAt", if (vectors.exists()) vectors.lastModified() else 0L)
+                .put("vectorsKeyCount", countKeys(vectors))
+                .put("probeExists", probe.exists())
+                .put("probeBytes", if (probe.exists()) probe.length() else -1L)
+                .put("probeModifiedAt", if (probe.exists()) probe.lastModified() else 0L)
+                .put("packageName", activity.packageName)
+                .put("filesDir", activity.filesDir.absolutePath)
+                .toString()
+        } catch (e: Exception) {
+            JSONObject()
+                .put("error", (e.message ?: e.javaClass.simpleName).take(300))
+                .toString()
+        }
+    }
+
     @JavascriptInterface
     fun requestBackupImport() {
         if (closing) return
