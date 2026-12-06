@@ -12,8 +12,8 @@ android {
         applicationId = "com.wuming.localai.preview"
         minSdk = 29
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.30.0-round33-vector-fix"
+        versionCode = 32
+        versionName = "0.30.0-round34-vector-persistence"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
