@@ -1089,7 +1089,9 @@ const MEM_VEC_STORE='无名_memory_vec_v1';
 const MEM_VEC_PROBE='无名_memory_vec_probe_v1';
 
 /* APK 专用向量持久化：原生文件为权威副本，localStorage 仅作兼容备份。
-   浏览器直接打开 HTML 时没有桥接，自动退回原有 localStorage。 */
+   浏览器直接打开 HTML 时没有桥接，自动退回原有 localStorage。
+   Round31-r2：启动时若桥接尚未就绪，不立刻判定为空；延迟重试从原生存储读回，
+   避免杀进程后因过早读取而表现为“向量消失”。 */
 function nativeMemVecBridgeAvailable(){
   var b=window.WumingNativeAI;
   return !!(b && typeof b.getMemVecStore==='function' &&
@@ -1101,18 +1103,26 @@ function nativeMemVecBridgeAvailable(){
 // compatibility copy for this session, but lock vector writes so an empty fallback
 // can never overwrite an existing native vector file.
 window.__wumingMemVecStorageFault = window.__wumingMemVecStorageFault || '';
-function nativeMemVecRead(method,key){
-  if(!nativeMemVecBridgeAvailable()) return _asObject(Store.read(key,{}));
+window.__wumingMemVecHydrated = window.__wumingMemVecHydrated || false;
+window.__wumingMemVecLastNativeStatus = window.__wumingMemVecLastNativeStatus || 'pending';
+function nativeMemVecRead(method,key,opts){
+  opts = opts || {};
+  if(!nativeMemVecBridgeAvailable()){
+    window.__wumingMemVecLastNativeStatus = 'bridge_unavailable';
+    return _asObject(Store.read(key,{}));
+  }
   if(window.__wumingMemVecStorageFault) return _asObject(Store.read(key,{}));
   try{
     var raw=window.WumingNativeAI[method]();
     if(raw==='__WUMING_MEM_VEC_MISSING__'){
+      window.__wumingMemVecLastNativeStatus = 'missing';
       var legacy=localStorage.getItem(key);
       if(legacy!==null){
         var migrated=_asObject(JSON.parse(legacy));
         var saveMethod=method==='getMemVecStore'?'saveMemVecStore':'saveMemVecProbe';
         if(!nativeMemVecSave(saveMethod,key,migrated))
           throw new Error('旧记忆向量迁移到 Android 原生存储失败：'+key);
+        window.__wumingMemVecLastNativeStatus = 'migrated';
         return migrated;
       }
       return {};
@@ -1123,10 +1133,15 @@ function nativeMemVecRead(method,key){
       throw new Error(raw.slice('__WUMING_MEM_VEC_ERROR__:'.length));
     var parsed=_asObject(JSON.parse(raw||'{}'));
     try{localStorage.setItem(key,JSON.stringify(parsed));}catch(_){}
+    window.__wumingMemVecLastNativeStatus = 'ok';
     return parsed;
   }catch(e){
-    window.__wumingMemVecStorageFault = '读取失败：'+key+'；'+String(e&&e.message||e).slice(0,240);
-    console.error('无名：原生记忆向量读取失败，已锁定原生向量写入以保护旧数据：',key,e);
+    // 仅在确认桥接可用后的真实读写错误时锁定，避免启动竞态误伤。
+    if(opts.lockOnError!==false){
+      window.__wumingMemVecStorageFault = '读取失败：'+key+'；'+String(e&&e.message||e).slice(0,240);
+      console.error('无名：原生记忆向量读取失败，已锁定原生向量写入以保护旧数据：',key,e);
+    }
+    window.__wumingMemVecLastNativeStatus = 'error';
     try{return _asObject(Store.read(key,{}));}catch(_){return {};}
   }
 }
@@ -1143,21 +1158,18 @@ function nativeMemVecSave(method,key,value){
         Store._fail('Android 原生记忆向量写入失败：'+key,new Error('native save returned false'));
         return false;
       }
+      try{localStorage.setItem(key,raw);}catch(_){}
+      window.__wumingMemVecLastNativeStatus = 'saved';
+      return true;
     }catch(e){
       window.__wumingMemVecStorageFault = '写入异常：'+key+'；'+String(e&&e.message||e).slice(0,240);
-      Store._fail('Android 原生记忆向量写入失败：'+key,e);
+      Store._fail('Android 原生记忆向量写入异常：'+key,e);
       return false;
     }
-    // localStorage is only a compatibility backup in the APK. If its quota is smaller
-    // than the native file allowance, keep the verified native commit authoritative.
-    try{localStorage.setItem(key,raw);}catch(e){console.warn('无名：原生向量已保存，但 localStorage 备份未更新：',key,e);}
-    return true;
   }
-  return Store.write(key,safe);
+  return Store.write(key, safe);
 }
 function nativeMemVecClear(){
-  // Never clear the authoritative copy after a failed read. A deliberate reset
-  // is allowed only when the native store was readable in this process.
   if(window.__wumingMemVecStorageFault) return false;
   if(nativeMemVecBridgeAvailable()){
     try{
@@ -1178,7 +1190,7 @@ const EMB_CONFIG_KEY='无名_emb_config_v1';
 /* 独立向量接口配置：与聊天模型解耦。三项皆可留空=沿用聊天接口。 */
 let embConfig = _asObject(Store.read(EMB_CONFIG_KEY, {}));
 function saveEmbConfigStore(cfg){
-  const next={ baseUrl:String(cfg.baseUrl||'').replace(/\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
+  const next={ baseUrl:String(cfg.baseUrl||'').replace(/\\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
   // 向量是可重建缓存。先释放可能占满 LocalStorage 的旧缓存，再保存小体积配置。
   if(_vecSaveTimer){clearTimeout(_vecSaveTimer);_vecSaveTimer=null;}
   memVecs={}; vecProbe={}; _memoryDataEpoch++;
@@ -1187,10 +1199,63 @@ function saveEmbConfigStore(cfg){
   embConfig=next;
   return true;
 }
-let memVecs = nativeMemVecRead('getMemVecStore', MEM_VEC_STORE);
-let vecProbe = nativeMemVecRead('getMemVecProbe', MEM_VEC_PROBE);
+// 启动先用 localStorage 软缓存占位；桥接就绪后再从 Android 原生存储权威读回。
+let memVecs = _asObject(Store.read(MEM_VEC_STORE, {}));
+let vecProbe = _asObject(Store.read(MEM_VEC_PROBE, {}));
 // 数据集替换/导入或 embedding 配置变化时递增，废弃此前尚未完成的异步任务。
 let _memoryDataEpoch=0;
+function _memVecObjectSize(obj){
+  try{ return Object.keys(_asObject(obj)).length; }catch(_){ return 0; }
+}
+function hydrateMemVecFromNative(reason){
+  if(!nativeMemVecBridgeAvailable()){
+    window.__wumingMemVecLastNativeStatus = 'bridge_unavailable';
+    return false;
+  }
+  try{
+    var nextVecs = nativeMemVecRead('getMemVecStore', MEM_VEC_STORE, {lockOnError:true});
+    var nextProbe = nativeMemVecRead('getMemVecProbe', MEM_VEC_PROBE, {lockOnError:true});
+    var beforeCount = _memVecObjectSize(memVecs);
+    var afterCount = _memVecObjectSize(nextVecs);
+    // 仅当原生有数据、或当前内存为空、或原生明确返回缺失/空时采用原生结果。
+    // 避免把“桥接短暂失败读到的空对象”覆盖掉会话内已生成、尚未写盘的向量。
+    var adopt = false;
+    if(afterCount > 0) adopt = true;
+    else if(beforeCount === 0) adopt = true;
+    else if(window.__wumingMemVecLastNativeStatus === 'missing') adopt = true;
+    if(adopt){
+      memVecs = nextVecs;
+      vecProbe = nextProbe;
+      if(afterCount !== beforeCount) _memoryDataEpoch++;
+    }
+    window.__wumingMemVecHydrated = true;
+    console.log('无名：记忆向量原生存储已水合', reason||'', 'count=', _memVecObjectSize(memVecs), 'status=', window.__wumingMemVecLastNativeStatus);
+    return true;
+  }catch(e){
+    console.error('无名：记忆向量原生存储水合失败', reason, e);
+    return false;
+  }
+}
+function scheduleMemVecHydration(){
+  var attempts = 0;
+  var delays = [0, 50, 150, 400, 1000, 2500];
+  function tick(){
+    attempts++;
+    if(hydrateMemVecFromNative('retry#'+attempts)) return;
+    if(attempts >= delays.length) return;
+    setTimeout(tick, delays[attempts] || 1000);
+  }
+  tick();
+}
+if(typeof document !== 'undefined'){
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', function(){ scheduleMemVecHydration(); });
+  }else{
+    scheduleMemVecHydration();
+  }
+}else{
+  scheduleMemVecHydration();
+}
 function resetVectorCacheForEmbeddingChange(){
   const emptyVec={},emptyProbe={};
   if(!commitStorageWrites([[MEM_VEC_STORE,emptyVec],[MEM_VEC_PROBE,emptyProbe]])){
@@ -1207,13 +1272,38 @@ function scheduleVecSave(){
   if(nativeMemVecBridgeAvailable()){
     if(!nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs))
       Store._fail('记忆向量未能写入 Android 原生存储',new Error('native vector save failed'));
+  }else if(!window.__wumingMemVecHydrated){
+    // 桥接尚未就绪时先写 localStorage 备份，待水合后由后续 save 补写原生。
+    Store.write(MEM_VEC_STORE, memVecs);
   }
   if(_vecSaveTimer) return;
   _vecSaveTimer=setTimeout(function(){
     _vecSaveTimer=null;
     if(!nativeMemVecBridgeAvailable()) Store.write(MEM_VEC_STORE, memVecs);
+    else if(!window.__wumingMemVecStorageFault)
+      nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs);
   }, 800);
 }
+function getMemVecPersistenceDiagnostic(){
+  var diag = {
+    hydrated: !!window.__wumingMemVecHydrated,
+    fault: String(window.__wumingMemVecStorageFault||''),
+    lastNativeStatus: String(window.__wumingMemVecLastNativeStatus||''),
+    bridgeAvailable: nativeMemVecBridgeAvailable(),
+    memVecCount: _memVecObjectSize(memVecs),
+    probeReady: !!(vecProbe && vecProbe.ready),
+    probeModel: String((vecProbe && vecProbe.model)||''),
+    at: Date.now()
+  };
+  if(nativeMemVecBridgeAvailable() && typeof window.WumingNativeAI.getMemVecStoreDiagnostic==='function'){
+    try{
+      var nativeDiag = JSON.parse(window.WumingNativeAI.getMemVecStoreDiagnostic()||'{}');
+      diag.native = nativeDiag;
+    }catch(e){ diag.nativeError = String(e&&e.message||e); }
+  }
+  return diag;
+}
+
 function _embBaseUrl(){
   // 优先独立向量接口，其次聊天接口
   var e=String((typeof embConfig!=='undefined'&&embConfig.baseUrl)||'').replace(/\/+$/,'');
