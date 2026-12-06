@@ -1014,7 +1014,7 @@ function commitStorageWrites(writes){
       // the user's actual memory/archive transaction.
       try{
         const method=key==='无名_memory_vec_v1'?'saveMemVecStore':'saveMemVecProbe';
-        writeOk=window.WumingNativeAI[method](JSON.stringify(_asObject(value)))===true;
+        writeOk=nativeMemVecSave(method,key,_asObject(value))===true;
       }catch(e){writeOk=false;console.error('Native vector transaction commit failed',e);}
       if(writeOk){
         try{localStorage.setItem(key,JSON.stringify(_asObject(value)));}
@@ -1100,50 +1100,79 @@ function nativeMemVecBridgeAvailable(){
     typeof b.getMemVecProbe==='function' &&
     typeof b.saveMemVecProbe==='function');
 }
+// 原生向量读取状态与 AI 模型档案采用同一保护原则：读取异常即锁定写入，绝不回退旧副本覆盖主档案。
+var nativeMemVecReadState = Object.create(null);
+function nativeMemVecIsLocked(key){ return !!(nativeMemVecReadState[key] && nativeMemVecReadState[key].locked); }
 function nativeMemVecRead(method,key){
   if(!nativeMemVecBridgeAvailable()) return _asObject(Store.read(key,{}));
+  nativeMemVecReadState[key]={locked:false,status:'checking',error:''};
   try{
     var raw=window.WumingNativeAI[method]();
-    if(raw==='__WUMING_MEM_VEC_MISSING__'){
-      var legacy=localStorage.getItem(key);
-      if(legacy!==null){
-        var migrated=_asObject(JSON.parse(legacy));
-        var saveMethod=method==='getMemVecStore'?'saveMemVecStore':'saveMemVecProbe';
-        if(window.WumingNativeAI[saveMethod](JSON.stringify(migrated))!==true)
-          console.error('无名：旧记忆向量迁移到 Android 原生存储失败：',key);
-        return migrated;
-      }
-      return {};
-    }
-    if(raw==='__WUMING_MEM_VEC_CLOSING__')
-      throw new Error('Android 原生向量存储正在关闭，拒绝返回空数据');
+    if(raw==='__WUMING_MEM_VEC_CLOSING__') throw new Error('Android 原生向量存储正在关闭');
     if(typeof raw==='string' && raw.indexOf('__WUMING_MEM_VEC_ERROR__:')===0)
       throw new Error(raw.slice('__WUMING_MEM_VEC_ERROR__:'.length));
-    var parsed=_asObject(JSON.parse(raw||'{}'));
+    if(raw==='__WUMING_MEM_VEC_MISSING__'){
+      var legacy=null;
+      try{legacy=localStorage.getItem(key);}catch(e){throw new Error('读取旧版向量备份失败：'+e.message);}
+      if(legacy===null){nativeMemVecReadState[key]={locked:false,status:'missing',error:''};return {};}
+      var migrated=JSON.parse(legacy);
+      if(!migrated || typeof migrated!=='object' || Array.isArray(migrated))
+        throw new Error('旧版向量备份结构无效，拒绝迁移');
+      var saveMethod=method==='getMemVecStore'?'saveMemVecStore':'saveMemVecProbe';
+      var migrationRaw=JSON.stringify(migrated);
+      if(window.WumingNativeAI[saveMethod](migrationRaw)!==true)
+        throw new Error('旧版向量迁移写入失败');
+      var verifyRaw=window.WumingNativeAI[method]();
+      if(typeof verifyRaw!=='string' || verifyRaw.indexOf('__WUMING_')===0)
+        throw new Error('旧版向量迁移后无法读回原生文件');
+      var verified=JSON.parse(verifyRaw);
+      if(stableAIProfileJSON(verified)!==stableAIProfileJSON(migrated))
+        throw new Error('旧版向量迁移读回内容不一致');
+      nativeMemVecReadState[key]={locked:false,status:'migrated_verified',error:''};
+      return migrated;
+    }
+    if(typeof raw!=='string') throw new Error('原生向量接口返回类型无效');
+    var parsed=JSON.parse(raw);
+    if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)) throw new Error('原生向量 JSON 结构无效');
+    nativeMemVecReadState[key]={locked:false,status:'loaded',error:''};
     try{localStorage.setItem(key,JSON.stringify(parsed));}catch(_){}
     return parsed;
   }catch(e){
-    console.error('无名：原生记忆向量读取失败，尝试读取兼容备份：',key,e);
-    try{return _asObject(Store.read(key,{}));}catch(_){return {};}
+    nativeMemVecReadState[key]={locked:true,status:'read_error',error:String(e&&e.message||e)};
+    console.error('无名：原生记忆向量读取失败，已进入只读保护，不使用旧备份覆盖：',key,e);
+    return {};
   }
 }
 function nativeMemVecSave(method,key,value){
+  if(nativeMemVecIsLocked(key)){
+    Store._fail('记忆向量处于只读保护状态，已阻止覆盖原生数据：'+key,new Error(nativeMemVecReadState[key].error||'native vector read locked'));
+    return false;
+  }
   var safe=_asObject(value), raw=JSON.stringify(safe);
   if(nativeMemVecBridgeAvailable()){
     try{
-      if(window.WumingNativeAI[method](raw)!==true){
-        Store._fail('Android 原生记忆向量写入失败：'+key,new Error('native save returned false'));
-        return false;
-      }
-    }catch(e){Store._fail('Android 原生记忆向量写入失败：'+key,e);return false;}
-    // localStorage is only a compatibility backup in the APK. If its quota is smaller
-    // than the native file allowance, keep the verified native commit authoritative.
+      if(window.WumingNativeAI[method](raw)!==true) throw new Error('native save returned false');
+      var readMethod=method==='saveMemVecStore'?'getMemVecStore':'getMemVecProbe';
+      var verifyRaw=window.WumingNativeAI[readMethod]();
+      if(typeof verifyRaw!=='string' || verifyRaw.indexOf('__WUMING_')===0) throw new Error('native readback unavailable');
+      var verified=JSON.parse(verifyRaw);
+      if(stableAIProfileJSON(verified)!==stableAIProfileJSON(safe)) throw new Error('native readback mismatch');
+      nativeMemVecReadState[key]={locked:false,status:'saved_verified',error:'',savedAt:Date.now()};
+    }catch(e){
+      nativeMemVecReadState[key]={locked:true,status:'write_or_verify_error',error:String(e&&e.message||e)};
+      Store._fail('Android 原生记忆向量保存/读回校验失败：'+key,e);
+      return false;
+    }
     try{localStorage.setItem(key,raw);}catch(e){console.warn('无名：原生向量已保存，但 localStorage 备份未更新：',key,e);}
     return true;
   }
   return Store.write(key,safe);
 }
 function nativeMemVecClear(){
+  if(nativeMemVecIsLocked(MEM_VEC_STORE)||nativeMemVecIsLocked(MEM_VEC_PROBE)){
+    Store._fail('记忆向量读取异常，已阻止清理以保护原始数据',new Error('native vector read locked'));
+    return false;
+  }
   if(nativeMemVecBridgeAvailable()){
     try{if(window.WumingNativeAI.clearMemVecStore()!==true)return false;}
     catch(e){console.error('Android 原生记忆向量清理失败',e);return false;}
@@ -2197,7 +2226,7 @@ function lockAIProfileStorage(reason){
 
 function findProfile(id){ return aiProfiles.find(p=>p.id===id) || null; }
 function activeProfile(){ return findProfile(activeProfileId); }
-function syncActiveConfig(){  const p = activeProfile();
+function syncActiveConfig(){  const previousProvider=aiConfig&&aiConfig.provider; const p = activeProfile();
   aiConfig = p ? {
     baseUrl: p.baseUrl || '',
     model: p.model || '',
@@ -2207,6 +2236,18 @@ function syncActiveConfig(){  const p = activeProfile();
     contextLimit: p.contextLimit || 24,
     groupSpeakLimit: p.groupSpeakLimit || 3
   } : Object.assign({}, AI_DEFAULT);
+  // 在线 API（包括豆包、远端 llama.cpp/GGUF API）只走 fetch 请求；离开内置 GGUF 模式时释放已驻留的 JNI 模型。
+  if(previousProvider==='localnative' && aiConfig.provider!=='localnative') releaseNativeEngineWhenUsingApi();
+}
+function releaseNativeEngineWhenUsingApi(){
+  if(!nativeAIBridgeAvailable() || !window.__wumingNativeModelLoaded) return;
+  window.__wumingNativeModelLoaded=false;
+  nativeAISetStatus('已切换到在线 API，正在释放本地 GGUF 内存…');
+  nativeAIRequest('unloadModel',{},null,null).then(function(){
+    nativeAISetStatus('在线 API 模式：本地 GGUF 已卸载，不占用推理内存');
+  }).catch(function(e){
+    nativeAISetStatus('在线 API 已启用；本地引擎释放请求失败：'+(e.message||String(e)));
+  });
 }
 function resolveImportedActiveProfile(profiles,hasProfileData,requestedId,currentId){
   if(!hasProfileData)return currentId||'';
