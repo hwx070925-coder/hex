@@ -100,6 +100,8 @@ jobs:
           grep -q 'installNativeStorageMirror' app/src/main/assets/index.html
           grep -q 'beginBackupExport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'requestBackupImport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+          grep -q 'AtomicFile' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
+          grep -q 'Native vector committed; optional LocalStorage mirror skipped' app/src/main/assets/index.html
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
           ls -lh "$APK" | tee build-logs/apk-size.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee build-logs/apk-badging.txt
