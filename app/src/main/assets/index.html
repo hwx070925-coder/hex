@@ -1111,8 +1111,8 @@ function nativeMemVecRead(method,key){
       if(legacy!==null){
         var migrated=_asObject(JSON.parse(legacy));
         var saveMethod=method==='getMemVecStore'?'saveMemVecStore':'saveMemVecProbe';
-        if(window.WumingNativeAI[saveMethod](JSON.stringify(migrated))!==true)
-          console.error('无名：旧记忆向量迁移到 Android 原生存储失败：',key);
+        if(!nativeMemVecSave(saveMethod,key,migrated))
+          throw new Error('旧记忆向量迁移到 Android 原生存储失败：'+key);
         return migrated;
       }
       return {};
@@ -1288,14 +1288,14 @@ async function ensureVecReady(silent){
       if(epoch!==_memoryDataEpoch) return false;
       if(isValidEmbeddingVector(v)){
         vecProbe={ ready:true, failed:false, url:url, model:model, dim:v.length, at:Date.now() };
-        nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, vecProbe);
+        if(!nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, vecProbe)) return false;
         return true;
       }
     }
   }
   if(epoch!==_memoryDataEpoch) return false;
   vecProbe={ ready:false, failed:true, url:'', model:'', at:Date.now() };
-  nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, vecProbe);
+  if(!nativeMemVecSave('saveMemVecProbe', MEM_VEC_PROBE, vecProbe)) return false;
   return false;
 }
 function vecEnabled(){ return !!(vecProbe.ready && vecProbe.url && vecProbe.model); }
@@ -1365,7 +1365,7 @@ async function backfillMemVecs(sid, limit){
     }
     await new Promise(function(r){ setTimeout(r, 60); });
   }
-  if(n&&epoch===_memoryDataEpoch){ nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs); }
+  if(n&&epoch===_memoryDataEpoch && !nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs)) return 0;
   return epoch===_memoryDataEpoch?n:0;
 }
 function vecStatusText(){
