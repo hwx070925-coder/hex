@@ -1190,13 +1190,24 @@ const EMB_CONFIG_KEY='无名_emb_config_v1';
 /* 独立向量接口配置：与聊天模型解耦。三项皆可留空=沿用聊天接口。 */
 let embConfig = _asObject(Store.read(EMB_CONFIG_KEY, {}));
 function saveEmbConfigStore(cfg){
-  const next={ baseUrl:String(cfg.baseUrl||'').replace(/\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
-  // 向量是可重建缓存。先释放可能占满 LocalStorage 的旧缓存，再保存小体积配置。
+  const next={ baseUrl:String(cfg.baseUrl||'').replace(/\\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
+  // 先独立保存接口配置。旧向量缓存清理失败不得阻止配置落盘。
   if(_vecSaveTimer){clearTimeout(_vecSaveTimer);_vecSaveTimer=null;}
-  memVecs={}; vecProbe={}; _memoryDataEpoch++;
-  if(!nativeMemVecClear()){Store._fail('清理旧向量缓存失败，未更改接口配置',new Error('native vector clear failed'));return false;}
-  if(!commitStorageWrites([[EMB_CONFIG_KEY,next],[MEM_VEC_PROBE,{}]])) return false;
+  if(!commitStorageWrites([[EMB_CONFIG_KEY,next]])) return false;
   embConfig=next;
+  memVecs={}; vecProbe={}; _memoryDataEpoch++;
+  window.__wumingEmbCacheClearWarning=false;
+  if(!nativeMemVecClear()){
+    // 配置已保存；本次会话禁用旧向量，避免继续使用可能与新接口不匹配的缓存。
+    window.__wumingEmbCacheClearWarning=true;
+    window.__wumingMemVecStorageFault=window.__wumingMemVecStorageFault||'接口配置已更新，但旧向量缓存清理失败';
+    console.warn('向量接口配置已保存，但旧缓存清理失败；本次会话暂不使用旧向量');
+    return true;
+  }
+  if(!commitStorageWrites([[MEM_VEC_PROBE,{}]])){
+    window.__wumingEmbCacheClearWarning=true;
+    console.warn('向量接口配置已保存，但向量探测状态清理失败');
+  }
   return true;
 }
 // 启动先用 localStorage 软缓存占位；桥接就绪后再从 Android 原生存储权威读回。
