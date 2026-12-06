@@ -2260,8 +2260,11 @@ function syncActiveConfig(){  const p = activeProfile();
   } : Object.assign({}, AI_DEFAULT);
 }
 function releaseNativeModelForRemoteProfile(){
-  if(aiConfig.provider==='localnative'||!window.__wumingNativeModelLoaded) return;
-  if(typeof nativeAIUnloadModel==='function') nativeAIUnloadModel().catch(function(e){console.warn('在线 API 已启用，但本地模型卸载失败：',e);});
+  if(aiConfig.provider==='localnative') return;
+  if(typeof nativeAICancelLoad==='function'&&nativeAILoadAbortController) nativeAICancelLoad();
+  if((window.__wumingNativeModelLoaded||nativeAILoadAbortController)&&typeof nativeAIUnloadModel==='function'){
+    nativeAIUnloadModel().catch(function(e){console.warn('在线 API 已启用，但本地模型卸载失败：',e);});
+  }
 }
 function resolveImportedActiveProfile(profiles,hasProfileData,requestedId,currentId){
   if(!hasProfileData)return currentId||'';
