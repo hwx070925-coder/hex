@@ -304,6 +304,20 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 .ai-profile-storage-diagnostic{display:none!important}
 .memory-actions .memory-edit,.memory-actions .memory-del,.memory-actions .mem-pin{box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1}
 .edit-msg-btns .btn,.ui-modal .btn-row .btn,.ai-model-editor-modal .btn-row .btn,#editMsgModal .modal > .btn,#aiModelEditorModal .modal > .btn{height:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+
+/* Round34：所有编辑页的保存/返回动作统一尺寸与图标规格 */
+.editor-action-btn{
+  box-sizing:border-box!important;min-height:44px!important;height:44px!important;
+  padding:0 16px!important;display:inline-flex!important;align-items:center!important;
+  justify-content:center!important;gap:8px!important;font-size:14px!important;
+  line-height:1!important;white-space:nowrap;
+}
+.editor-action-btn::before{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;
+  width:18px;height:18px;font-size:18px;line-height:18px;font-weight:600;
+}
+.editor-action-btn[data-action="save"]::before{content:"✓";}
+.editor-action-btn[data-action="back"]::before{content:"‹";font-size:24px;font-weight:400;}
 </style>
 </head>
 <body>
@@ -352,7 +366,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
   <!-- ===== 角色列表 ===== -->
   <section id="charList" class="page">
-    <button class="btn" onclick="openPage('myPage')">‹ 返回</button>
+    <button class="btn editor-action-btn" data-action="back" onclick="openPage('myPage')">返回</button>
     <h1>角色存档</h1>
     <div id="charListWrap"></div>
     <button class="btn" style="margin-top:16px" onclick="startNewChar()">＋ 创建角色</button>
@@ -360,7 +374,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
   <!-- ===== 创建/编辑角色 ===== -->
   <section id="createChar" class="page">
-    <button class="btn" onclick="openPage('charList')">‹ 返回</button>
+    <button class="btn editor-action-btn" data-action="back" onclick="openPage('charList')">返回</button>
     <h1 id="createCharTitle">创造角色</h1>
     <label>角色头像</label>
     <label class="file-btn" for="avatarUpload">
@@ -407,7 +421,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
       <label>欲境模块（可多选）</label><div id="charDesirePickList"></div>
       <div class="btn-row" style="margin:6px 0"><button type="button" class="ai-mini-btn" onclick="setCharDesirePicks(true)">全选</button><button type="button" class="ai-mini-btn" onclick="setCharDesirePicks(false)">全不选</button></div>
     </div>
-    <button class="btn" style="margin-top:14px" onclick="saveChar()">保存角色</button>
+    <button class="btn editor-action-btn" data-action="save" style="margin-top:14px" onclick="saveChar()">保存角色</button>
   </section>
 
   <!-- ===== 世界观列表 ===== -->
@@ -420,7 +434,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
   <!-- ===== 创建/编辑世界观 ===== -->
   <section id="createWorld" class="page">
-    <button class="btn" onclick="openPage('worldList')">‹ 返回</button>
+    <button class="btn editor-action-btn" data-action="back" onclick="openPage('worldList')">返回</button>
     <h1 id="createWorldTitle">新建世界观</h1>
     <label>世界观名称</label>
     <input id="worldName" placeholder="例如：古风江湖">
@@ -428,7 +442,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
       <button type="button" class="ai-mini-btn" onclick="zoomWorldContent()">编辑</button>
     </label>
     <textarea id="worldContent" placeholder="世界背景、规则、地域、势力等"></textarea>
-    <button class="btn" style="margin-top:14px" onclick="saveWorld()">保存世界观</button>
+    <button class="btn editor-action-btn" data-action="save" style="margin-top:14px" onclick="saveWorld()">保存世界观</button>
   </section>
 
   <!-- ===== 剧情扩展入口 ===== -->
@@ -450,7 +464,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
   <!-- ===== 欲境模块列表 ===== -->
   <section id="desireList" class="page">
-    <button class="btn" onclick="openPage('storyExtPage')">‹ 返回</button>
+    <button class="btn editor-action-btn" data-action="back" onclick="openPage('storyExtPage')">返回</button>
     <h1>欲境</h1>
     <div class="heading-sub">自定义模块独立触发；激活后持续生效，命中退出词或手动关闭后结束。</div>
     <div id="desireListWrap"></div>
@@ -459,14 +473,14 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
   <!-- ===== 欲境模块编辑 ===== -->
   <section id="createDesireModule" class="page">
-    <button class="btn" onclick="openPage('desireList')">‹ 返回</button>
+    <button class="btn editor-action-btn" data-action="back" onclick="openPage('desireList')">返回</button>
     <h1 id="desireEditorTitle">新建欲境模块</h1>
     <label class="check-item"><input id="desireEnabled" type="checkbox" checked><span>启用此模块</span></label>
     <label>模块名称</label><input id="desireName" placeholder="给模块起个名字">
     <label>触发关键词（逗号或换行分隔，命中任意词即可）</label><textarea id="desireTriggers" style="min-height:90px" placeholder="触发词1，触发词2"></textarea>
     <label>退出关键词（命中任意词即可退出；留空使用默认退出词）</label><textarea id="desireExits" style="min-height:90px" placeholder="场景结束、回到日常、停止模块"></textarea>
     <label>模块内容（由你自行填写）</label><textarea id="desireContent" placeholder="填写你希望模块激活时追加的自定义规则"></textarea>
-    <div class="btn-row"><button class="btn" onclick="saveDesireModule()">保存</button><button class="btn" id="desireDeleteBtn" onclick="deleteDesireModule()" style="display:none">删除</button></div>
+    <div class="btn-row"><button class="btn editor-action-btn" data-action="save" onclick="saveDesireModule()">保存</button><button class="btn" id="desireDeleteBtn" onclick="deleteDesireModule()" style="display:none">删除</button></div>
   </section>
 
   <!-- ===== XP剧情 列表 ===== -->
@@ -480,7 +494,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
   <!-- ===== 创建/编辑 XP剧情 ===== -->
   <section id="createXp" class="page">
-    <button class="btn" onclick="openPage('xpList')">‹ 返回</button>
+    <button class="btn editor-action-btn" data-action="back" onclick="openPage('xpList')">返回</button>
     <h1 id="createXpTitle">新建 XP 剧情</h1>
     <div class="heading-sub">此处写玩家xp剧情，Ai会进行参考xp剧情，不强制不特意触发。</div>
     <label>剧情名称</label>
@@ -489,7 +503,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
       <button type="button" class="ai-mini-btn" onclick="zoomXpContent()">编辑</button>
     </label>
     <textarea id="xpContent" style="min-height:220px" placeholder="例：嘴硬心软的反差、醉酒后黏人、雨夜撑伞靠近……想到啥写啥，多少行都行"></textarea>
-    <button class="btn" style="margin-top:14px" onclick="saveXp()">保存 XP 剧情</button>
+    <button class="btn editor-action-btn" data-action="save" style="margin-top:14px" onclick="saveXp()">保存 XP 剧情</button>
   </section>
 
   <!-- ===== 整页编辑器（角色设定 / 世界观 / XP剧情 放大可编辑）===== -->
@@ -719,7 +733,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         <button type="button" class="key-eye" onmousedown="event.preventDefault()" ontouchstart="event.preventDefault();__keyTouched=1;toggleKeyVisibility('embApiKey',this)" onclick="if(__keyTouched){__keyTouched=0;return;}toggleKeyVisibility('embApiKey',this)" aria-label="显示 API Key" aria-pressed="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 12S5 5.5 12 5.5 22.5 12 22.5 12 19 18.5 12 18.5 1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3.2"/><line class="eye-off-line" x1="3.5" y1="20.5" x2="20.5" y2="3.5"/></svg></button>
       </div>
       <div class="btn-row" style="margin-top:10px">
-        <button class="btn" onclick="saveEmbConfig()">保存向量接口</button>
+        <button class="btn editor-action-btn" data-action="save" onclick="saveEmbConfig()">保存向量接口</button>
         <button class="btn" onclick="testEmbConfig()">测试向量</button>
       </div>
       <p class="format-hint" id="embTestResult" style="margin-top:8px">未测试</p>
@@ -834,7 +848,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         <p class="format-hint" style="margin:4px 0 0">默认 24。设得越大越记得前文，但更慢、更费额度；建议 10-60，超过 100 意义不大。</p>
 
         <div class="btn-row" style="margin-top:12px">
-          <button class="btn" onclick="saveModelProfile()">保存</button>
+          <button class="btn editor-action-btn" data-action="save" onclick="saveModelProfile()">保存</button>
           <button class="btn" onclick="testModelProfile()">测试连接</button>
         </div>
 
@@ -845,7 +859,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
         <p class="format-hint" id="aiTestResult" style="margin-top:10px">未测试</p>
         <p class="format-hint" id="aiEditorHint" style="margin-top:6px"></p>
       </div>
-      <button type="button" class="btn" style="width:100%;margin-top:12px" onclick="closeModelEditor()">返回</button>
+      <button type="button" class="btn editor-action-btn" data-action="back" style="width:100%;margin-top:12px" onclick="closeModelEditor()">返回</button>
     </div>
   </div>
 
@@ -855,14 +869,14 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
       <div class="edit-msg-badge">编辑消息</div>
       <textarea id="editMsgText" placeholder="输入消息内容"></textarea>
       <div class="edit-msg-btns">
-        <button class="btn btn-save" onclick="saveEditMsg()">保存</button>
-        <button class="btn btn-save-send" onclick="saveAndSendEditMsg()">保存并发送</button>
+        <button class="btn btn-save editor-action-btn" data-action="save" onclick="saveEditMsg()">保存</button>
+        <button class="btn btn-save-send editor-action-btn" data-action="save" onclick="saveAndSendEditMsg()">保存并发送</button>
       </div>
       <div class="edit-msg-hints">
         <span>只保存修改，不让 AI 重新回复。</span>
         <span>撤回后续对话，让 AI 重新回复。</span>
       </div>
-      <button class="btn" style="width:100%;margin-top:14px" onclick="closeEditMsgModal()">返回</button>
+      <button class="btn editor-action-btn" data-action="back" style="width:100%;margin-top:14px" onclick="closeEditMsgModal()">返回</button>
     </div>
   </div>
 
