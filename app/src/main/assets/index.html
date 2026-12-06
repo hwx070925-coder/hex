@@ -126,7 +126,9 @@ body.talking .app > header{display:none !important}
 body.talking .bottom{display:none !important}
 body.talking .app{padding-bottom:0 !important}
 .talk-header{position:relative;z-index:2;display:flex;align-items:center;gap:6px;padding:calc(env(safe-area-inset-top) + 3px) 12px 3px;flex-shrink:0}
-.back-btn{width:34px;height:34px;border-radius:50%;background:transparent;border:none;color:#fff;font-size:24px;line-height:1;display:flex;align-items:center;justify-content:center;flex-shrink:0;text-shadow:0 1px 3px rgba(0,0,0,0.55)}
+.back-btn{width:38px;height:38px;min-width:38px;min-height:38px;flex:0 0 38px;border-radius:50%;background:transparent;border:none;color:#fff;font-size:24px;line-height:1;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 3px rgba(0,0,0,0.55)}
+/* 编辑器中的返回/关闭图标统一为 38×38，与通用图标按钮同规格 */
+.editor-icon-btn{width:38px;height:38px;min-width:38px;min-height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:11px;border:1px solid var(--border-normal);background:var(--bg-btn-normal);color:var(--text-primary);font-size:17px;line-height:1;flex:0 0 38px}
 .back-btn:active{background:rgba(255,255,255,0.10)}
 .char-info{display:flex;align-items:center;gap:10px;flex-shrink:1;min-width:0}
 .char-info .avatar{width:40px;height:40px;border-radius:14px;font-size:18px;flex-shrink:0}
@@ -739,7 +741,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
     <div class="modal ai-model-editor-modal" role="dialog" aria-modal="true" aria-labelledby="aiEditorTitle">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px">
         <strong style="font-size:16px">模型配置</strong>
-        <button type="button" class="ai-mini-btn" onclick="closeModelEditor()" aria-label="关闭模型设置">✕</button>
+        <button type="button" class="editor-icon-btn" onclick="closeModelEditor()" aria-label="关闭模型设置">✕</button>
       </div>
       <div id="aiModelEditor" style="display:none">
         <div class="divider"></div>
