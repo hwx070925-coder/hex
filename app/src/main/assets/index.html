@@ -1185,11 +1185,18 @@ const EMB_CONFIG_KEY='无名_emb_config_v1';
 let embConfig = _asObject(Store.read(EMB_CONFIG_KEY, {}));
 function saveEmbConfigStore(cfg){
   const next={ baseUrl:String(cfg.baseUrl||'').replace(/\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
-  // 向量是可重建缓存。先释放可能占满 LocalStorage 的旧缓存，再保存小体积配置。
+  // 先确认向量主存储可安全清理，再修改内存态与接口配置，避免失败后出现“界面已换配置、旧数据却被清空”的半提交状态。
+  if(nativeMemVecIsLocked(MEM_VEC_STORE)||nativeMemVecIsLocked(MEM_VEC_PROBE)){
+    Store._fail('记忆向量处于只读保护状态，未更改接口配置',new Error('native vector read locked'));return false;
+  }
+  const previousVecs=memVecs, previousProbe=vecProbe;
   if(_vecSaveTimer){clearTimeout(_vecSaveTimer);_vecSaveTimer=null;}
-  memVecs={}; vecProbe={}; _memoryDataEpoch++;
   if(!nativeMemVecClear()){Store._fail('清理旧向量缓存失败，未更改接口配置',new Error('native vector clear failed'));return false;}
-  if(!commitStorageWrites([[EMB_CONFIG_KEY,next],[MEM_VEC_PROBE,{}]])) return false;
+  memVecs={}; vecProbe={}; _memoryDataEpoch++;
+  if(!commitStorageWrites([[EMB_CONFIG_KEY,next],[MEM_VEC_PROBE,{}]])){
+    memVecs=previousVecs; vecProbe=previousProbe;
+    return false;
+  }
   embConfig=next;
   return true;
 }
@@ -1198,6 +1205,10 @@ let vecProbe = nativeMemVecRead('getMemVecProbe', MEM_VEC_PROBE);
 // 数据集替换/导入或 embedding 配置变化时递增，废弃此前尚未完成的异步任务。
 let _memoryDataEpoch=0;
 function resetVectorCacheForEmbeddingChange(){
+  if(nativeMemVecIsLocked(MEM_VEC_STORE)||nativeMemVecIsLocked(MEM_VEC_PROBE)){
+    Store._fail('记忆向量读取异常，已阻止重置缓存以保护原始数据',new Error('native vector read locked'));
+    return false;
+  }
   const emptyVec={},emptyProbe={};
   if(!commitStorageWrites([[MEM_VEC_STORE,emptyVec],[MEM_VEC_PROBE,emptyProbe]])){
     // 向量缓存可重新计算；事务写入失败时尝试直接删除旧缓存，避免跨模型误用。
