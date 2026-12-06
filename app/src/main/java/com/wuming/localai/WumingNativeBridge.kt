@@ -116,6 +116,10 @@ class WumingNativeBridge(
         }
     }
 
+    // Serialize all vector-file operations. WebView JavaScript bridge calls may arrive
+    // concurrently; sharing one .partial path without a lock can interleave writes.
+    private val memVecIoLock = Any()
+
     // Dedicated native persistence for semantic-memory vectors and probe metadata.
     private fun memVecStoreFolder(): File =
         File(activity.filesDir, "native_store").apply { if (!exists()) mkdirs() }
@@ -125,11 +129,11 @@ class WumingNativeBridge(
         return File(memVecStoreFolder(), name)
     }
 
-    private fun readMemVecJson(name: String, maxBytes: Long): String {
-        if (closing) return "__WUMING_MEM_VEC_CLOSING__"
-        return try {
+    private fun readMemVecJson(name: String, maxBytes: Long): String = synchronized(memVecIoLock) {
+        if (closing) return@synchronized "__WUMING_MEM_VEC_CLOSING__"
+        try {
             val file = memVecStoreFile(name)
-            if (!file.exists()) return "__WUMING_MEM_VEC_MISSING__"
+            if (!file.exists()) return@synchronized "__WUMING_MEM_VEC_MISSING__"
             if (!file.isFile || file.length() > maxBytes) throw IllegalStateException("向量存储文件无效或超过限制")
             val raw = file.readText(Charsets.UTF_8)
             JSONObject(raw)
@@ -139,11 +143,11 @@ class WumingNativeBridge(
         }
     }
 
-    private fun writeMemVecJson(name: String, raw: String, maxBytes: Int): Boolean {
-        if (closing) return false
-        return try {
+    private fun writeMemVecJson(name: String, raw: String, maxBytes: Int): Boolean = synchronized(memVecIoLock) {
+        if (closing) return@synchronized false
+        try {
             val bytes = raw.toByteArray(Charsets.UTF_8)
-            if (bytes.isEmpty() || bytes.size > maxBytes) return false
+            if (bytes.isEmpty() || bytes.size > maxBytes) return@synchronized false
             JSONObject(raw)
             val target = memVecStoreFile(name)
             val partial = File(target.parentFile, target.name + ".partial")
@@ -185,9 +189,9 @@ class WumingNativeBridge(
         writeMemVecJson("mem_vec_probe.json", raw, 1024 * 1024)
 
     @JavascriptInterface
-    fun clearMemVecStore(): Boolean {
-        if (closing) return false
-        return try {
+    fun clearMemVecStore(): Boolean = synchronized(memVecIoLock) {
+        if (closing) return@synchronized false
+        try {
             val vectors = memVecStoreFile("mem_vecs.json")
             val probe = memVecStoreFile("mem_vec_probe.json")
             val vectorsOk = !vectors.exists() || vectors.delete()
