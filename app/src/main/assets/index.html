@@ -2645,7 +2645,7 @@ function renderModelList(){
   const wrap = document.getElementById('aiModelList');
   if(!wrap) return;
   wrap.innerHTML = '';
-  renderAIProfileStorageDiagnostic();
+  // 仅隐藏模型档案存储诊断 UI；诊断函数、原生桥接和持久化数据全部保留。
   if(!aiProfiles.length){
     const empty=document.createElement('p');
     empty.className='format-hint';
