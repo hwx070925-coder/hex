@@ -293,6 +293,9 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 /* ===== 放大编辑页：零 UI、整屏、超大字、可滑动（角色设定 / 世界观 / XP剧情）===== */
 #fullEditPage{position:fixed;inset:0;z-index:150;background:var(--bg-main);padding:0;display:none;flex-direction:column;border:0}
 #fullEditPage.active{display:flex}
+.full-edit-toolbar{position:absolute;z-index:3;top:calc(env(safe-area-inset-top) + 7px);left:14px;right:14px;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.full-edit-toolbar .editor-icon-btn{pointer-events:auto;background:var(--bg-card);box-shadow:0 2px 10px rgba(0,0,0,.18)}
+#fullEditTextarea{padding-top:calc(env(safe-area-inset-top) + 58px)!important}
 /* 唯一保留的提示条：3 秒后自动淡出，平时完全不占视线 */
 .fe-hint{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 10px);text-align:center;font-size:13px;color:var(--text-secondary);opacity:0;pointer-events:none;transition:opacity .4s ease;z-index:2}
 .fe-hint.show{opacity:.75}
@@ -494,7 +497,11 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
   <!-- ===== 整页编辑器（角色设定 / 世界观 / XP剧情 放大可编辑）===== -->
   <!-- 放大编辑页：无任何 UI 控件，整屏只有内容与光标；返回=保存，长按=复制，三指下滑=退出并保存 -->
   <section id="fullEditPage">
-    <div class="fe-hint" id="fullEditHint">内容实时同步到原编辑表单 · 返回后仍需点击页面保存</div>
+    <div class="full-edit-toolbar">
+      <button type="button" class="editor-icon-btn" onclick="saveFullEditAndReturn()" aria-label="保存并返回">✓</button>
+      <button type="button" class="editor-icon-btn" onclick="closeFullEdit()" aria-label="返回">‹</button>
+    </div>
+    <div class="fe-hint" id="fullEditHint">编辑内容实时同步 · ✓ 保存并返回 · ‹ 返回继续编辑</div>
     <textarea id="fullEditTextarea" spellcheck="false" placeholder="在这里输入内容……"></textarea>
   </section>
 
@@ -4527,6 +4534,17 @@ function closeFullEdit(){
 }
 /* 系统返回键优先关闭放大页（供 Android 返回拦截调用） */
 function onSystemBack(){ return closeFullEdit(); }
+function saveFullEditAndReturn(){
+  if(!_fullEditOpen||!_fullEditTarget) return false;
+  var targetId=_fullEditTarget.id;
+  syncFullEdit();
+  closeFullEdit();
+  if(targetId==='charSetting') return saveChar();
+  if(targetId==='worldContent') return saveWorld();
+  if(targetId==='xpContent') return saveXp();
+  toast('内容已同步回原编辑框');
+  return true;
+}
 function zoomCharSetting(){ openFullEdit('charSetting','createChar'); }
 function zoomWorldContent(){ openFullEdit('worldContent','createWorld'); }
 function zoomXpContent(){ openFullEdit('xpContent','createXp'); }
