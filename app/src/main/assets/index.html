@@ -2703,6 +2703,7 @@ function setActiveProfile(id){
   if(!persistProfiles()){activeProfileId=old;syncActiveConfig();toast('切换模型保存失败');return;}
   syncActiveConfig();
   releaseNativeModelForRemoteProfile();
+  if(aiConfig.provider==='localnative') nativeAIEnsureLocalModelLoaded('profile-switch');
   if(!embConfig.baseUrl&&old!==id) resetVectorCacheForEmbeddingChange();
   renderModelList();
   renderCurrentCard();
@@ -2808,6 +2809,8 @@ function saveModelProfile(silent){
     return false;
   }
   syncActiveConfig();
+  releaseNativeModelForRemoteProfile();
+  if(aiConfig.provider==='localnative'&&activeProfileId===editingProfileId) nativeAIEnsureLocalModelLoaded('profile-save');
   renderModelList();
   renderCurrentCard();
   out.textContent = isWumingAndroidApp() ? '已保存到本机 App，并已读回核对' : '已保存到本机浏览器';
@@ -2872,6 +2875,7 @@ function setCurrentFromEditor(){
   if(!persistProfiles()){activeProfileId=oldActive;syncActiveConfig();toast('设为当前模型失败');return;}
   syncActiveConfig();
   releaseNativeModelForRemoteProfile();
+  if(aiConfig.provider==='localnative') nativeAIEnsureLocalModelLoaded('set-current');
   if(oldActive!==activeProfileId&&!embConfig.baseUrl) resetVectorCacheForEmbeddingChange();
   renderModelList();
   renderCurrentCard();
@@ -3600,9 +3604,58 @@ async function nativeAIRefreshModels(){try{await nativeAIRequest('listModels',{}
 async function nativeAISelectSavedModel(path){if(!path)return;try{await nativeAIRequest('selectModel',{path},null,null);window.__wumingNativeModelUri=String(path);const sel=document.getElementById('nativeAISavedModels');window.__wumingNativeModelName=sel?.selectedOptions?.[0]?.textContent?.split(' · ')[0]||'GGUF模型';}catch(e){nativeAISetStatus(e.message||String(e));}}
 async function nativeAIChooseModel(){ try{ await nativeAIRequest('pickModel',{},null,null);setTimeout(nativeAIRefreshModels,300);}catch(e){nativeAISetStatus(e.message||String(e));} }
 let nativeAILoadAbortController=null;
-async function nativeAILoadModel(){ if(nativeAILoadAbortController)return; try{ if(aiConfig.provider!=='localnative'){nativeAISetStatus('当前使用在线 API，本地 GGUF 不会自动加载；切换为“无名内置本地AI”后再手动加载。');toast('当前是在线 API 模式，已阻止本地模型加载');return;} if(!window.__wumingNativeModelUri){toast('请先选择 GGUF 文件');return;} if(!nativeAISaveSettings()){nativeAISetStatus('模型加载已取消：设置保存或同步失败');toast('设置保存失败，未启动模型加载');return;} const opts=nativeAISettings(); nativeAILoadAbortController=new AbortController(); const cancelBtn=document.getElementById('nativeAICancelLoadBtn'); if(cancelBtn)cancelBtn.style.display='inline-flex'; nativeAISetStatus('正在加载模型…'); await nativeAIRequest('loadModel',{uri:window.__wumingNativeModelUri,context:opts.context,threads:opts.threads,gpuLayers:opts.gpuLayers},nativeAILoadAbortController.signal,null); }catch(e){nativeAISetStatus(e.message||String(e));}finally{nativeAILoadAbortController=null;const cancelBtn=document.getElementById('nativeAICancelLoadBtn');if(cancelBtn)cancelBtn.style.display='none';} }
+async function nativeAILoadModel(){ if(nativeAILoadAbortController)return; try{ if(aiConfig.provider!=='localnative'){nativeAISetStatus('当前使用在线 API，本地 GGUF 不会加载');return;} if(!window.__wumingNativeModelUri){nativeAISetStatus('尚未选择 GGUF 模型，请先导入或选择模型');return;} if(!nativeAISaveSettings()){nativeAISetStatus('模型加载已取消：设置保存或同步失败');toast('设置保存失败，未启动模型加载');return;} const opts=nativeAISettings(); nativeAILoadAbortController=new AbortController(); const cancelBtn=document.getElementById('nativeAICancelLoadBtn'); if(cancelBtn)cancelBtn.style.display='inline-flex'; nativeAISetStatus('正在加载模型…'); await nativeAIRequest('loadModel',{uri:window.__wumingNativeModelUri,context:opts.context,threads:opts.threads,gpuLayers:opts.gpuLayers},nativeAILoadAbortController.signal,null); }catch(e){nativeAISetStatus(e.message||String(e));}finally{nativeAILoadAbortController=null;const cancelBtn=document.getElementById('nativeAICancelLoadBtn');if(cancelBtn)cancelBtn.style.display='none';} }
 function nativeAICancelLoad(){ if(nativeAILoadAbortController){nativeAISetStatus('正在取消加载…');nativeAILoadAbortController.abort();} }
-async function nativeAIUnloadModel(){ try{ await nativeAIRequest('unloadModel',{},null,null); window.__wumingNativeModelLoaded=false; nativeAISetStatus('模型已卸载'); }catch(e){nativeAISetStatus(e.message||String(e));} }
+let nativeAIUnloadPromise=null;
+async function nativeAIUnloadModel(){
+  if(nativeAIUnloadPromise) return nativeAIUnloadPromise;
+  nativeAIUnloadPromise=(async function(){
+    try{
+      await nativeAIRequest('unloadModel',{},null,null);
+      window.__wumingNativeModelLoaded=false;
+      nativeAISetStatus('模型已卸载');
+    }catch(e){
+      nativeAISetStatus(e.message||String(e));
+      throw e;
+    }finally{nativeAIUnloadPromise=null;}
+  })();
+  return nativeAIUnloadPromise;
+}
+let nativeAIAutoLoadPromise=null;
+async function nativeAIEnsureLocalModelLoaded(reason){
+  if(aiConfig.provider!=='localnative') return false;
+  if(!nativeAIBridgeAvailable()){nativeAISetStatus('本地推理引擎未连接，无法自动加载 GGUF');return false;}
+  if(window.__wumingNativeModelLoaded) return true;
+  if(nativeAILoadAbortController) return false;
+  if(nativeAIAutoLoadPromise) return nativeAIAutoLoadPromise;
+  nativeAIAutoLoadPromise=(async function(){
+    try{
+      if(nativeAIUnloadPromise) await nativeAIUnloadPromise;
+      if(aiConfig.provider!=='localnative') return false;
+      nativeAISetStatus('正在恢复已选择的本地 GGUF 模型…');
+      await nativeAIRefreshModels();
+      if(aiConfig.provider!=='localnative') return false;
+      var uri=String(window.__wumingNativeModelUri||'');
+      var sel=document.getElementById('nativeAISavedModels');
+      if(!uri&&sel&&sel.value) uri=String(sel.value);
+      if(!uri){
+        nativeAISetStatus('尚未选择 GGUF 模型，请先导入或选择模型');
+        return false;
+      }
+      if(uri!==window.__wumingNativeModelUri){
+        await nativeAISelectSavedModel(uri);
+      }
+      if(aiConfig.provider!=='localnative') return false;
+      if(window.__wumingNativeModelLoaded) return true;
+      await nativeAILoadModel();
+      return !!window.__wumingNativeModelLoaded;
+    }catch(e){
+      nativeAISetStatus('本地模型自动加载失败：'+(e&&e.message||String(e)));
+      return false;
+    }finally{nativeAIAutoLoadPromise=null;}
+  })();
+  return nativeAIAutoLoadPromise;
+}
 async function callNativeLocalAI(messages,onDelta,signal,forceNonStream,cfg,sp){
   if(!nativeAIBridgeAvailable()) throw new Error('当前 APK 尚未内置本地推理引擎；请先完成原生 APK 集成。');
   if(!window.__wumingNativeModelLoaded) throw new Error('本地模型还未加载，请到模型设置选择并加载 GGUF。');
@@ -5379,6 +5432,11 @@ function importLocalData(file){
 }
 
 renderAll();
+// App startup: restore the selected local GGUF only when the active profile is local-native.
+// Remote API profiles deliberately leave the native engine unloaded.
+setTimeout(function(){
+  if(aiConfig&&aiConfig.provider==='localnative') nativeAIEnsureLocalModelLoaded('app-startup');
+},0);
 
 </script>
 
