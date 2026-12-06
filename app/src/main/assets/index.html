@@ -998,6 +998,10 @@ function safeWrite(key, value){
 }
 /* 多键存储事务：任一写入失败时尽力恢复所有键的原始值，避免删除/归档只写入一半。 */
 function commitStorageWrites(writes){
+  if(window.__wumingMemVecStorageFault && writes.some(function(pair){return pair[0]==='无名_memory_vec_v1'||pair[0]==='无名_memory_vec_probe_v1';})){
+    Store._fail('记忆向量原生存储处于保护状态，已取消可能覆盖旧数据的事务',new Error(window.__wumingMemVecStorageFault));
+    return false;
+  }
   if(Store._transactionRecoveryFailed){toast('本地存储状态异常，已暂停多键保存；请先导出备份再刷新页面');return false;}
   const before={};let snapshotOk=true;
   for(const [key] of writes){try{before[key]=localStorage.getItem(key);}catch(e){snapshotOk=false;}}
@@ -1093,8 +1097,13 @@ function nativeMemVecBridgeAvailable(){
     typeof b.getMemVecProbe==='function' &&
     typeof b.saveMemVecProbe==='function');
 }
+// A native read error is not the same as a missing file. Keep the last readable
+// compatibility copy for this session, but lock vector writes so an empty fallback
+// can never overwrite an existing native vector file.
+window.__wumingMemVecStorageFault = window.__wumingMemVecStorageFault || '';
 function nativeMemVecRead(method,key){
   if(!nativeMemVecBridgeAvailable()) return _asObject(Store.read(key,{}));
+  if(window.__wumingMemVecStorageFault) return _asObject(Store.read(key,{}));
   try{
     var raw=window.WumingNativeAI[method]();
     if(raw==='__WUMING_MEM_VEC_MISSING__'){
@@ -1116,19 +1125,29 @@ function nativeMemVecRead(method,key){
     try{localStorage.setItem(key,JSON.stringify(parsed));}catch(_){}
     return parsed;
   }catch(e){
-    console.error('无名：原生记忆向量读取失败，尝试读取兼容备份：',key,e);
+    window.__wumingMemVecStorageFault = '读取失败：'+key+'；'+String(e&&e.message||e).slice(0,240);
+    console.error('无名：原生记忆向量读取失败，已锁定原生向量写入以保护旧数据：',key,e);
     try{return _asObject(Store.read(key,{}));}catch(_){return {};}
   }
 }
 function nativeMemVecSave(method,key,value){
   var safe=_asObject(value), raw=JSON.stringify(safe);
+  if(window.__wumingMemVecStorageFault){
+    Store._fail('记忆向量原生存储处于保护状态，已阻止覆盖：'+key,new Error(window.__wumingMemVecStorageFault));
+    return false;
+  }
   if(nativeMemVecBridgeAvailable()){
     try{
       if(window.WumingNativeAI[method](raw)!==true){
+        window.__wumingMemVecStorageFault = '写入失败：'+key;
         Store._fail('Android 原生记忆向量写入失败：'+key,new Error('native save returned false'));
         return false;
       }
-    }catch(e){Store._fail('Android 原生记忆向量写入失败：'+key,e);return false;}
+    }catch(e){
+      window.__wumingMemVecStorageFault = '写入异常：'+key+'；'+String(e&&e.message||e).slice(0,240);
+      Store._fail('Android 原生记忆向量写入失败：'+key,e);
+      return false;
+    }
     // localStorage is only a compatibility backup in the APK. If its quota is smaller
     // than the native file allowance, keep the verified native commit authoritative.
     try{localStorage.setItem(key,raw);}catch(e){console.warn('无名：原生向量已保存，但 localStorage 备份未更新：',key,e);}
@@ -1137,9 +1156,20 @@ function nativeMemVecSave(method,key,value){
   return Store.write(key,safe);
 }
 function nativeMemVecClear(){
+  // Never clear the authoritative copy after a failed read. A deliberate reset
+  // is allowed only when the native store was readable in this process.
+  if(window.__wumingMemVecStorageFault) return false;
   if(nativeMemVecBridgeAvailable()){
-    try{if(window.WumingNativeAI.clearMemVecStore()!==true)return false;}
-    catch(e){console.error('Android 原生记忆向量清理失败',e);return false;}
+    try{
+      if(window.WumingNativeAI.clearMemVecStore()!==true){
+        window.__wumingMemVecStorageFault = '原生向量清理失败';
+        return false;
+      }
+    }catch(e){
+      window.__wumingMemVecStorageFault = '原生向量清理异常：'+String(e&&e.message||e).slice(0,240);
+      console.error('Android 原生记忆向量清理失败',e);
+      return false;
+    }
   }
   try{localStorage.removeItem(MEM_VEC_STORE);localStorage.removeItem(MEM_VEC_PROBE);return true;}
   catch(e){Store._fail('清理记忆向量备份失败',e);return false;}
