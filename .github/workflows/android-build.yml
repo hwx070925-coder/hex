@@ -1,4 +1,4 @@
-name: Build Wuming Round33 vector persistence fix
+name: Build Wuming Round34 vector persistence fix
 permissions:
   contents: read
 on:
@@ -101,7 +101,9 @@ jobs:
           grep -q 'beginBackupExport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'requestBackupImport' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
           grep -q 'AtomicFile' app/src/main/java/com/wuming/localai/WumingNativeBridge.kt
-          grep -q 'Native vector committed; optional LocalStorage mirror skipped' app/src/main/assets/index.html
+          grep -q 'nativeMemVecStorageWritable' app/src/main/assets/index.html
+          grep -q 'ai-profile-storage-diagnostic{display:none!important}' app/src/main/assets/index.html
+          grep -q '原生记忆向量写入失败' app/src/main/assets/index.html
           sha256sum "$APK" | tee build-logs/apk-sha256.txt
           ls -lh "$APK" | tee build-logs/apk-size.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee build-logs/apk-badging.txt
@@ -109,20 +111,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round33-模型与向量持久化-debug-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/无名-Round34-记忆向量与模式修复-debug-arm64.apk
           sha256sum build-artifacts/*.apk > build-artifacts/SHA256SUMS.txt
-          { echo "版本：0.30.0-round33-vector-fix"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
+          { echo "版本：0.30.0-round34-vector-fix"; echo "构建提交：${GITHUB_SHA}"; echo "构建运行：${GITHUB_RUN_ID}"; echo "llama.kt 固定提交：d3c306d60007a714d820cb50c76086bc07aec055"; echo "构建日期：$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } > build-artifacts/构建信息.txt
           cat > build-artifacts/安装说明.txt <<'EOF'
-          无名本地AI Android 预览版 Round33
+          无名本地AI Android 预览版 Round34
           
           这是 debug 测试 APK，目标 ABI：arm64-v8a（适用于 iQOO 13 等 ARM64 手机）。
           下载 GitHub Actions Artifact ZIP 后解压，点击 APK 安装；若 Android 阻止安装，请按系统提示允许该来源安装应用。
-          此 APK 为 Round33 debug 测试包，包名 com.wuming.localai.preview。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
+          此 APK 为 Round34 debug 测试包，包名 com.wuming.localai.preview。原生持久化镜像会在首次读取时迁移现有 WebView 数据；安装前仍建议先导出备份。GGUF 加载、强制停止后数据持久化、备份导入/导出及 GPU 加速均需实机验证。
           EOF
       - name: Upload install package
         uses: actions/upload-artifact@v4
         with:
-          name: 无名-Round33-模型与向量持久化-APK
+          name: 无名-Round34-记忆向量与模式修复-APK
           path: build-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -141,10 +143,10 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: |
           {
-            echo "## 无名 Round33 Android 构建"
+            echo "## 无名 Round34 Android 构建"
             echo "- 构建状态：${JOB_STATUS}"
-            echo "- 版本：0.30.0-round33-vector-fix"
+            echo "- 版本：0.30.0-round34-vector-fix"
             echo "- 目标：arm64-v8a debug APK"
-            echo "- 成功时下载 Artifact：无名-Round33-模型与向量持久化-APK"
+            echo "- 成功时下载 Artifact：无名-Round34-记忆向量与模式修复-APK"
             echo "- 若失败，请下载诊断 Artifact：WumingLocalAI-build-logs（30天有效）"
           } >> "$GITHUB_STEP_SUMMARY"
