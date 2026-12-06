@@ -494,7 +494,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
   <!-- ===== 整页编辑器（角色设定 / 世界观 / XP剧情 放大可编辑）===== -->
   <!-- 放大编辑页：无任何 UI 控件，整屏只有内容与光标；返回=保存，长按=复制，三指下滑=退出并保存 -->
   <section id="fullEditPage">
-    <div class="fe-hint" id="fullEditHint">内容自动保存 · 返回即退出</div>
+    <div class="fe-hint" id="fullEditHint">内容实时同步到原编辑表单 · 返回后仍需点击页面保存</div>
     <textarea id="fullEditTextarea" spellcheck="false" placeholder="在这里输入内容……"></textarea>
   </section>
 
@@ -782,7 +782,7 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 
         <div id="localNativeControls" style="display:none;margin:10px 0;padding:12px;border:1px solid #6b4c8f;border-radius:12px;background:rgba(105,65,150,.08)">
           <div style="font-weight:600;margin-bottom:6px">📱 无名内置本地模型</div>
-          <p class="format-hint" style="margin:0 0 8px">此模式需要安装带原生推理引擎的《无名》APK。当前 HTML 只提供连接接口；若尚未集成引擎，按钮会提示，不会假装模型已运行。</p>
+          <p class="format-hint" style="margin:0 0 8px">内置 GGUF 仅在你手动点击“加载模型”时才占用内存，不会随切换配置自动加载。切换到任意在线 API（包括远端 GGUF/llama.cpp API、豆包）时直接请求接口，并自动释放已加载的内置 GGUF。</p>
           <div class="theme-row">
             <label for="nativeAIContext">本地上下文（token）</label>
             <select id="nativeAIContext" onchange="nativeAISaveSettings()">
