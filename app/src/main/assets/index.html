@@ -301,6 +301,9 @@ html[data-theme="light"] .edit-msg-btns .btn-save-send{background:#1c1c1c;color:
 #fullEditTextarea::-webkit-scrollbar{display:none}
 #fullEditTextarea:focus{outline:none;border:0}
 #fullEditTextarea::placeholder{color:var(--text-secondary);opacity:.55}
+.ai-profile-storage-diagnostic{display:none!important}
+.memory-actions .memory-edit,.memory-actions .memory-del,.memory-actions .mem-pin{box-sizing:border-box;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.edit-msg-btns .btn{height:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center}
 </style>
 </head>
 <body>
@@ -1012,10 +1015,8 @@ function commitStorageWrites(writes){
       // In the APK, native files are authoritative. A large vector JSON can exceed
       // WebView LocalStorage quota; that optional mirror failure must not abort saving
       // the user's actual memory/archive transaction.
-      try{
-        const method=key==='无名_memory_vec_v1'?'saveMemVecStore':'saveMemVecProbe';
-        writeOk=window.WumingNativeAI[method](JSON.stringify(_asObject(value)))===true;
-      }catch(e){writeOk=false;console.error('Native vector transaction commit failed',e);}
+      const method=key==='无名_memory_vec_v1'?'saveMemVecStore':'saveMemVecProbe';
+      writeOk=nativeMemVecSave(method,key,value);
       if(writeOk){
         try{localStorage.setItem(key,JSON.stringify(_asObject(value)));}
         catch(e){console.warn('Native vector committed; optional LocalStorage mirror skipped:',key,e);}
@@ -1093,60 +1094,101 @@ const MEM_VEC_PROBE='无名_memory_vec_probe_v1';
 
 /* APK 专用向量持久化：原生文件为权威副本，localStorage 仅作兼容备份。
    浏览器直接打开 HTML 时没有桥接，自动退回原有 localStorage。 */
+/* 与 AI 模型档案相同的只读保护：原生读取状态不明时，不允许旧备份覆盖原生文件。 */
+let nativeMemVecStorageWritable=true;
+let nativeMemVecStorageLockReason='';
+let nativeMemVecStorageLastSaveAt=0;
+let nativeMemVecStorageReadState='未读取';
+function lockNativeMemVecStorage(reason){
+  nativeMemVecStorageWritable=false;
+  nativeMemVecStorageLockReason=String(reason||'记忆向量存储状态无法确认');
+  console.error('无名：记忆向量存储进入只读保护：',nativeMemVecStorageLockReason);
+}
 function nativeMemVecBridgeAvailable(){
   var b=window.WumingNativeAI;
-  return !!(b && typeof b.getMemVecStore==='function' &&
-    typeof b.saveMemVecStore==='function' &&
-    typeof b.getMemVecProbe==='function' &&
-    typeof b.saveMemVecProbe==='function');
+  return !!(b && typeof b.getMemVecStore==='function' && typeof b.saveMemVecStore==='function' &&
+    typeof b.getMemVecProbe==='function' && typeof b.saveMemVecProbe==='function');
+}
+function parseNativeMemVecObject(raw,key){
+  var parsed=JSON.parse(raw);
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)) throw new Error('记忆向量数据必须是 JSON 对象：'+key);
+  if(key===MEM_VEC_STORE) Object.keys(parsed).forEach(function(id){
+    var e=parsed[id];
+    if(!e||typeof e!=='object'||Array.isArray(e)||!Array.isArray(e.v)||!e.v.length||
+       !e.v.every(function(n){return typeof n==='number'&&Number.isFinite(n);})||typeof e.content!=='string')
+      throw new Error('记忆向量条目格式损坏：'+id);
+  });
+  return parsed;
 }
 function nativeMemVecRead(method,key){
-  if(!nativeMemVecBridgeAvailable()) return _asObject(Store.read(key,{}));
+  if(!nativeMemVecBridgeAvailable()){
+    if(typeof isWumingAndroidApp==='function'&&isWumingAndroidApp()){
+      nativeMemVecStorageReadState='原生桥接不可用';
+      lockNativeMemVecStorage('Android 原生向量存储桥接不可用，已阻止浏览器备份冒充原生保存');
+    }
+    return _asObject(Store.read(key,{}));
+  }
   try{
     var raw=window.WumingNativeAI[method]();
     if(raw==='__WUMING_MEM_VEC_MISSING__'){
+      nativeMemVecStorageReadState='文件不存在';
       var legacy=localStorage.getItem(key);
       if(legacy!==null){
-        var migrated=_asObject(JSON.parse(legacy));
+        var migrated=parseNativeMemVecObject(legacy,key);
         var saveMethod=method==='getMemVecStore'?'saveMemVecStore':'saveMemVecProbe';
-        if(window.WumingNativeAI[saveMethod](JSON.stringify(migrated))!==true)
-          console.error('无名：旧记忆向量迁移到 Android 原生存储失败：',key);
+        var migratedRaw=JSON.stringify(migrated);
+        if(window.WumingNativeAI[saveMethod](migratedRaw)!==true) throw new Error('旧向量迁移写入失败：'+key);
+        if(window.WumingNativeAI[method]()!==migratedRaw) throw new Error('旧向量迁移读回核对不一致：'+key);
+        nativeMemVecStorageReadState='旧数据迁移并核对成功';
         return migrated;
       }
+      nativeMemVecStorageReadState='文件不存在，空库确认';
       return {};
     }
-    if(raw==='__WUMING_MEM_VEC_CLOSING__')
-      throw new Error('Android 原生向量存储正在关闭，拒绝返回空数据');
-    if(typeof raw==='string' && raw.indexOf('__WUMING_MEM_VEC_ERROR__:')===0)
-      throw new Error(raw.slice('__WUMING_MEM_VEC_ERROR__:'.length));
-    var parsed=_asObject(JSON.parse(raw||'{}'));
-    try{localStorage.setItem(key,JSON.stringify(parsed));}catch(_){}
+    if(raw==='__WUMING_MEM_VEC_CLOSING__') throw new Error('Android 原生向量存储正在关闭');
+    if(typeof raw==='string'&&raw.indexOf('__WUMING_MEM_VEC_ERROR__:')===0) throw new Error(raw.slice('__WUMING_MEM_VEC_ERROR__:'.length));
+    if(typeof raw!=='string'||!raw.trim()) throw new Error('原生向量读取返回空内容');
+    var parsed=parseNativeMemVecObject(raw,key);
+    nativeMemVecStorageReadState='读取成功';
+    try{localStorage.setItem(key,raw);}catch(_){}
     return parsed;
   }catch(e){
-    console.error('无名：原生记忆向量读取失败，尝试读取兼容备份：',key,e);
+    nativeMemVecStorageReadState='读取失败/数据损坏';
+    lockNativeMemVecStorage('原生记忆向量读取失败，已暂停迁移与自动写入：'+(e.message||e));
+    console.error('无名：原生记忆向量读取失败，不会用旧备份覆盖原生文件：',key,e);
     try{return _asObject(Store.read(key,{}));}catch(_){return {};}
   }
 }
 function nativeMemVecSave(method,key,value){
-  var safe=_asObject(value), raw=JSON.stringify(safe);
+  if(!nativeMemVecStorageWritable) return false;
+  var safe=_asObject(value),raw=JSON.stringify(safe);
   if(nativeMemVecBridgeAvailable()){
     try{
-      if(window.WumingNativeAI[method](raw)!==true){
-        Store._fail('Android 原生记忆向量写入失败：'+key,new Error('native save returned false'));
-        return false;
-      }
-    }catch(e){Store._fail('Android 原生记忆向量写入失败：'+key,e);return false;}
-    // localStorage is only a compatibility backup in the APK. If its quota is smaller
-    // than the native file allowance, keep the verified native commit authoritative.
-    try{localStorage.setItem(key,raw);}catch(e){console.warn('无名：原生向量已保存，但 localStorage 备份未更新：',key,e);}
+      if(window.WumingNativeAI[method](raw)!==true) throw new Error('native save returned false');
+      var getter=method==='saveMemVecStore'?'getMemVecStore':'getMemVecProbe';
+      var verified=window.WumingNativeAI[getter]();
+      if(verified!==raw) throw new Error('原生写入后读回核对不一致');
+      parseNativeMemVecObject(verified,key);
+      nativeMemVecStorageLastSaveAt=Date.now();
+      nativeMemVecStorageReadState='写入并读回核对成功';
+    }catch(e){
+      lockNativeMemVecStorage('记忆向量写入或读回核对失败：'+(e.message||e));
+      Store._fail('Android 原生记忆向量未能确认保存：'+key,e);
+      return false;
+    }
+    try{localStorage.setItem(key,raw);}catch(e){console.warn('原生向量已核对保存，但兼容备份未更新：',key,e);}
     return true;
   }
   return Store.write(key,safe);
 }
 function nativeMemVecClear(){
+  if(!nativeMemVecStorageWritable) return false;
   if(nativeMemVecBridgeAvailable()){
-    try{if(window.WumingNativeAI.clearMemVecStore()!==true)return false;}
-    catch(e){console.error('Android 原生记忆向量清理失败',e);return false;}
+    try{
+      if(window.WumingNativeAI.clearMemVecStore()!==true) return false;
+      var v=window.WumingNativeAI.getMemVecStore(),p=window.WumingNativeAI.getMemVecProbe();
+      if(!['__WUMING_MEM_VEC_MISSING__','{}'].includes(v)||!['__WUMING_MEM_VEC_MISSING__','{}'].includes(p)) return false;
+    }catch(e){console.error('Android 原生记忆向量清理失败',e);return false;}
   }
   try{localStorage.removeItem(MEM_VEC_STORE);localStorage.removeItem(MEM_VEC_PROBE);return true;}
   catch(e){Store._fail('清理记忆向量备份失败',e);return false;}
@@ -1183,7 +1225,8 @@ function scheduleVecSave(){
   // the debounce window cannot discard the latest embedding. Browser mode keeps debounce.
   if(nativeMemVecBridgeAvailable()){
     if(!nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs))
-      Store._fail('记忆向量未能写入 Android 原生存储',new Error('native vector save failed'));
+      Store._fail('记忆向量未能写入 Android 原生存储；后续自动写入已停止',new Error(nativeMemVecStorageLockReason||'native vector save failed'));
+    if(!nativeMemVecStorageWritable) return;
   }
   if(_vecSaveTimer) return;
   _vecSaveTimer=setTimeout(function(){
@@ -2208,6 +2251,10 @@ function syncActiveConfig(){  const p = activeProfile();
     groupSpeakLimit: p.groupSpeakLimit || 3
   } : Object.assign({}, AI_DEFAULT);
 }
+function releaseNativeModelForRemoteProfile(){
+  if(aiConfig.provider==='localnative'||!window.__wumingNativeModelLoaded) return;
+  if(typeof nativeAIUnloadModel==='function') nativeAIUnloadModel().catch(function(e){console.warn('在线 API 已启用，但本地模型卸载失败：',e);});
+}
 function resolveImportedActiveProfile(profiles,hasProfileData,requestedId,currentId){
   if(!hasProfileData)return currentId||'';
   return _asArray(profiles).some(p=>p&&p.id===requestedId)?requestedId:(_asArray(profiles)[0]&&_asArray(profiles)[0].id||'');
@@ -2567,6 +2614,7 @@ function renderAIProfileStorageDiagnostic(){
   if(nativeDiag.lastError) status.push('原生错误：'+nativeDiag.lastError);
   if(nativeDiag.diagnosticError) status.push('诊断读取错误：'+nativeDiag.diagnosticError);
   const box=document.createElement('div');
+  box.className='ai-profile-storage-diagnostic';
   box.style.cssText='margin:10px 0 14px;padding:10px 12px;border:1px solid #49405f;border-radius:10px;background:#17131f;color:#cfc7df;font-size:12px;line-height:1.75;white-space:pre-line;';
   const title=document.createElement('strong');
   title.textContent='模型档案存储诊断';
@@ -2646,6 +2694,7 @@ function setActiveProfile(id){
   const old=activeProfileId; activeProfileId=id;
   if(!persistProfiles()){activeProfileId=old;syncActiveConfig();toast('切换模型保存失败');return;}
   syncActiveConfig();
+  releaseNativeModelForRemoteProfile();
   if(!embConfig.baseUrl&&old!==id) resetVectorCacheForEmbeddingChange();
   renderModelList();
   renderCurrentCard();
@@ -2659,6 +2708,7 @@ async function deleteProfileById(id){
   if(activeProfileId === id) activeProfileId = aiProfiles[0] ? aiProfiles[0].id : '';
   if(!persistProfiles()){aiProfiles=oldProfiles;activeProfileId=oldActive;syncActiveConfig();toast('模型删除失败，已恢复原配置');return;}
   syncActiveConfig();
+  releaseNativeModelForRemoteProfile();
   if(oldActive===id&&!embConfig.baseUrl) resetVectorCacheForEmbeddingChange();
   if(editingProfileId === id) closeModelEditor();
   renderModelList();
@@ -2813,6 +2863,7 @@ function setCurrentFromEditor(){
   const oldActive=activeProfileId; activeProfileId=editingProfileId;
   if(!persistProfiles()){activeProfileId=oldActive;syncActiveConfig();toast('设为当前模型失败');return;}
   syncActiveConfig();
+  releaseNativeModelForRemoteProfile();
   if(oldActive!==activeProfileId&&!embConfig.baseUrl) resetVectorCacheForEmbeddingChange();
   renderModelList();
   renderCurrentCard();
@@ -2828,6 +2879,7 @@ async function deleteModelProfile(){
   if(activeProfileId === p.id) activeProfileId = aiProfiles[0] ? aiProfiles[0].id : '';
   if(!persistProfiles()){aiProfiles=oldProfiles;activeProfileId=oldActive;syncActiveConfig();toast('模型删除失败，已恢复原配置');return;}
   syncActiveConfig();
+  releaseNativeModelForRemoteProfile();
   if(oldActive===p.id&&!embConfig.baseUrl) resetVectorCacheForEmbeddingChange();
   closeModelEditor();
   renderModelList();
@@ -3540,7 +3592,7 @@ async function nativeAIRefreshModels(){try{await nativeAIRequest('listModels',{}
 async function nativeAISelectSavedModel(path){if(!path)return;try{await nativeAIRequest('selectModel',{path},null,null);window.__wumingNativeModelUri=String(path);const sel=document.getElementById('nativeAISavedModels');window.__wumingNativeModelName=sel?.selectedOptions?.[0]?.textContent?.split(' · ')[0]||'GGUF模型';}catch(e){nativeAISetStatus(e.message||String(e));}}
 async function nativeAIChooseModel(){ try{ await nativeAIRequest('pickModel',{},null,null);setTimeout(nativeAIRefreshModels,300);}catch(e){nativeAISetStatus(e.message||String(e));} }
 let nativeAILoadAbortController=null;
-async function nativeAILoadModel(){ if(nativeAILoadAbortController)return; try{ if(!window.__wumingNativeModelUri){toast('请先选择 GGUF 文件');return;} if(!nativeAISaveSettings()){nativeAISetStatus('模型加载已取消：设置保存或同步失败');toast('设置保存失败，未启动模型加载');return;} const opts=nativeAISettings(); nativeAILoadAbortController=new AbortController(); const cancelBtn=document.getElementById('nativeAICancelLoadBtn'); if(cancelBtn)cancelBtn.style.display='inline-flex'; nativeAISetStatus('正在加载模型…'); await nativeAIRequest('loadModel',{uri:window.__wumingNativeModelUri,context:opts.context,threads:opts.threads,gpuLayers:opts.gpuLayers},nativeAILoadAbortController.signal,null); }catch(e){nativeAISetStatus(e.message||String(e));}finally{nativeAILoadAbortController=null;const cancelBtn=document.getElementById('nativeAICancelLoadBtn');if(cancelBtn)cancelBtn.style.display='none';} }
+async function nativeAILoadModel(){ if(nativeAILoadAbortController)return; try{ if(aiConfig.provider!=='localnative'){nativeAISetStatus('当前使用在线 API，本地 GGUF 不会自动加载；切换为“无名内置本地AI”后再手动加载。');toast('当前是在线 API 模式，已阻止本地模型加载');return;} if(!window.__wumingNativeModelUri){toast('请先选择 GGUF 文件');return;} if(!nativeAISaveSettings()){nativeAISetStatus('模型加载已取消：设置保存或同步失败');toast('设置保存失败，未启动模型加载');return;} const opts=nativeAISettings(); nativeAILoadAbortController=new AbortController(); const cancelBtn=document.getElementById('nativeAICancelLoadBtn'); if(cancelBtn)cancelBtn.style.display='inline-flex'; nativeAISetStatus('正在加载模型…'); await nativeAIRequest('loadModel',{uri:window.__wumingNativeModelUri,context:opts.context,threads:opts.threads,gpuLayers:opts.gpuLayers},nativeAILoadAbortController.signal,null); }catch(e){nativeAISetStatus(e.message||String(e));}finally{nativeAILoadAbortController=null;const cancelBtn=document.getElementById('nativeAICancelLoadBtn');if(cancelBtn)cancelBtn.style.display='none';} }
 function nativeAICancelLoad(){ if(nativeAILoadAbortController){nativeAISetStatus('正在取消加载…');nativeAILoadAbortController.abort();} }
 async function nativeAIUnloadModel(){ try{ await nativeAIRequest('unloadModel',{},null,null); window.__wumingNativeModelLoaded=false; nativeAISetStatus('模型已卸载'); }catch(e){nativeAISetStatus(e.message||String(e));} }
 async function callNativeLocalAI(messages,onDelta,signal,forceNonStream,cfg,sp){
