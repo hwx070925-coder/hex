@@ -4,6 +4,8 @@ permissions:
 on:
   workflow_dispatch:
   push:
+    branches:
+      - round34-vector-persistence
     paths:
       - '**/*.kt'
       - '**/*.kts'
