@@ -1190,7 +1190,7 @@ const EMB_CONFIG_KEY='无名_emb_config_v1';
 /* 独立向量接口配置：与聊天模型解耦。三项皆可留空=沿用聊天接口。 */
 let embConfig = _asObject(Store.read(EMB_CONFIG_KEY, {}));
 function saveEmbConfigStore(cfg){
-  const next={ baseUrl:String(cfg.baseUrl||'').replace(/\\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
+  const next={ baseUrl:String(cfg.baseUrl||'').replace(/\/+$/,''), model:String(cfg.model||'').trim(), apiKey:String(cfg.apiKey||'').trim() };
   // 先独立保存接口配置。旧向量缓存清理失败不得阻止配置落盘。
   if(_vecSaveTimer){clearTimeout(_vecSaveTimer);_vecSaveTimer=null;}
   if(!commitStorageWrites([[EMB_CONFIG_KEY,next]])) return false;
