@@ -1003,18 +1003,25 @@ function commitStorageWrites(writes){
   for(const [key] of writes){try{before[key]=localStorage.getItem(key);}catch(e){snapshotOk=false;}}
   if(!snapshotOk){Store._fail('本地数据事务无法读取原始状态，已取消写入以避免错误回滚',new Error('localStorage snapshot failed'));return false;}
   for(const [key,value] of writes){
-    let writeOk=Store.write(key,value);
-    // Multi-key transactions (including imports and embedding resets) must also commit
-    // vector payloads to their dedicated native files, not only the generic WebView mirror.
-    if(writeOk && key==='无名_memory_vec_v1' && window.WumingNativeAI &&
-       typeof window.WumingNativeAI.saveMemVecStore==='function'){
-      try{writeOk=window.WumingNativeAI.saveMemVecStore(JSON.stringify(_asObject(value)))===true;}
-      catch(e){writeOk=false;console.error('Native vector transaction commit failed',e);}
-    }
-    if(writeOk && key==='无名_memory_vec_probe_v1' && window.WumingNativeAI &&
-       typeof window.WumingNativeAI.saveMemVecProbe==='function'){
-      try{writeOk=window.WumingNativeAI.saveMemVecProbe(JSON.stringify(_asObject(value)))===true;}
-      catch(e){writeOk=false;console.error('Native vector probe transaction commit failed',e);}
+    const isNativeVectorKey=(key==='无名_memory_vec_v1'||key==='无名_memory_vec_probe_v1') &&
+      window.WumingNativeAI &&
+      typeof window.WumingNativeAI.saveMemVecStore==='function' &&
+      typeof window.WumingNativeAI.saveMemVecProbe==='function';
+    let writeOk=true;
+    if(isNativeVectorKey){
+      // In the APK, native files are authoritative. A large vector JSON can exceed
+      // WebView LocalStorage quota; that optional mirror failure must not abort saving
+      // the user's actual memory/archive transaction.
+      try{
+        const method=key==='无名_memory_vec_v1'?'saveMemVecStore':'saveMemVecProbe';
+        writeOk=window.WumingNativeAI[method](JSON.stringify(_asObject(value)))===true;
+      }catch(e){writeOk=false;console.error('Native vector transaction commit failed',e);}
+      if(writeOk){
+        try{localStorage.setItem(key,JSON.stringify(_asObject(value)));}
+        catch(e){console.warn('Native vector committed; optional LocalStorage mirror skipped:',key,e);}
+      }
+    }else{
+      writeOk=Store.write(key,value);
     }
     if(writeOk) continue;
     let rollbackOk=true;
