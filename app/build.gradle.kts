@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 31
-        versionName = "0.30.0-round33-vector-verified-relay"
+        versionName = "0.30.0-round33-vector-fix"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     compileOptions {
