@@ -1194,6 +1194,37 @@ function saveEmbConfigStore(cfg){
   // 先独立保存接口配置。旧向量缓存清理失败不得阻止配置落盘。
   if(_vecSaveTimer){clearTimeout(_vecSaveTimer);_vecSaveTimer=null;}
   if(!commitStorageWrites([[EMB_CONFIG_KEY,next]])) return false;
+  // Android 端必须从原生文件读回并逐字段核对，不能仅凭写入流程成功就报保存成功。
+  if(window.WumingNativeAI && typeof window.WumingNativeAI.getPersistentWebValue==='function'){
+    try{
+      var nativeRaw=window.WumingNativeAI.getPersistentWebValue(EMB_CONFIG_KEY);
+      if(typeof nativeRaw!=='string' || nativeRaw.indexOf('__WUMING_NATIVE_STORAGE_')===0){
+        window.__wumingEmbConfigPersistDiag={ok:false,stage:'native_read',status:String(nativeRaw).slice(0,240)};
+        console.error('无名：向量接口配置原生读回失败',window.__wumingEmbConfigPersistDiag);
+        return false;
+      }
+      var nativeCfg=JSON.parse(nativeRaw);
+      var matches=String(nativeCfg.baseUrl||'')===next.baseUrl &&
+        String(nativeCfg.model||'')===next.model && String(nativeCfg.apiKey||'')===next.apiKey;
+      window.__wumingEmbConfigPersistDiag={ok:matches,stage:'native_readback',key:EMB_CONFIG_KEY,
+        baseUrlMatches:String(nativeCfg.baseUrl||'')===next.baseUrl,
+        modelMatches:String(nativeCfg.model||'')===next.model,
+        apiKeyMatches:String(nativeCfg.apiKey||'')===next.apiKey,
+        rawLength:nativeRaw.length};
+      if(!matches){
+        console.error('无名：向量接口配置原生读回与刚保存内容不一致',window.__wumingEmbConfigPersistDiag);
+        return false;
+      }
+    }catch(e){
+      window.__wumingEmbConfigPersistDiag={ok:false,stage:'native_verify_exception',error:String(e&&e.message||e).slice(0,240)};
+      console.error('无名：向量接口配置原生读回核验异常',e);
+      return false;
+    }
+  }else if(isWumingAndroidApp()){
+    window.__wumingEmbConfigPersistDiag={ok:false,stage:'bridge_unavailable'};
+    console.error('无名：Android App 中原生持久化桥接不可用');
+    return false;
+  }
   embConfig=next;
   memVecs={}; vecProbe={}; _memoryDataEpoch++;
   window.__wumingEmbCacheClearWarning=false;
