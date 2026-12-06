@@ -1006,12 +1006,13 @@ function commitStorageWrites(writes){
   for(const [key] of writes){try{before[key]=localStorage.getItem(key);}catch(e){snapshotOk=false;}}
   if(!snapshotOk){Store._fail('本地数据事务无法读取原始状态，已取消写入以避免错误回滚',new Error('localStorage snapshot failed'));return false;}
   for(const [key,value] of writes){
-    const isNativeVectorKey=(key==='无名_memory_vec_v1'||key==='无名_memory_vec_probe_v1') &&
-      window.WumingNativeAI &&
-      typeof window.WumingNativeAI.saveMemVecStore==='function' &&
-      typeof window.WumingNativeAI.saveMemVecProbe==='function';
+    const isVectorKey=key==='无名_memory_vec_v1'||key==='无名_memory_vec_probe_v1';
+    const isNativeVectorKey=isVectorKey&&nativeMemVecBridgeAvailable();
     let writeOk=true;
-    if(isNativeVectorKey){
+    if(isVectorKey&&typeof isWumingAndroidApp==='function'&&isWumingAndroidApp()&&!isNativeVectorKey){
+      lockNativeMemVecStorage('Android 原生向量桥接不可用，已阻止写入浏览器备份');
+      writeOk=false;
+    }else if(isNativeVectorKey){
       // In the APK, native files are authoritative. A large vector JSON can exceed
       // WebView LocalStorage quota; that optional mirror failure must not abort saving
       // the user's actual memory/archive transaction.
@@ -1223,6 +1224,10 @@ let _vecSaveTimer=null;
 function scheduleVecSave(){
   // APK: commit the authoritative vector file immediately so a process kill during
   // the debounce window cannot discard the latest embedding. Browser mode keeps debounce.
+  if(typeof isWumingAndroidApp==='function'&&isWumingAndroidApp()&&!nativeMemVecBridgeAvailable()){
+    lockNativeMemVecStorage('Android 原生向量桥接不可用，已停止后台写入');
+    return;
+  }
   if(nativeMemVecBridgeAvailable()){
     if(!nativeMemVecSave('saveMemVecStore', MEM_VEC_STORE, memVecs))
       Store._fail('记忆向量未能写入 Android 原生存储；后续自动写入已停止',new Error(nativeMemVecStorageLockReason||'native vector save failed'));
